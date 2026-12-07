@@ -87,9 +87,12 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -198,11 +201,7 @@ fun DesktopShellScreen(
     LaunchedEffect(preferences.customWallpaperUri) {
         customWallpaperBmp = preferences.customWallpaperUri?.let { uriStr ->
             withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
-                        BitmapFactory.decodeStream(it)
-                    }
-                }.getOrNull()
+                runCatching { decodeWallpaperSampled(context, Uri.parse(uriStr)) }.getOrNull()
             }
         }
     }
@@ -376,24 +375,11 @@ fun DesktopShellScreen(
                     .fillMaxWidth()
                     .weight(1f)
                     .background(wallpaperBrush)
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                if (event.buttons.isSecondaryPressed) {
-                                    showDesktopContextMenu = true
-                                }
-                            }
-                        }
+                    .onGloballyPositioned { coords ->
+                        // Lets the view model translate the fold/hinge position into desktop-canvas coordinates.
+                        val origin = coords.positionInWindow()
+                        viewModel.updateDeskOriginDp(origin.x / baseDensity.density, origin.y / baseDensity.density)
                     }
-                    .combinedClickable(
-                        onClick = {
-                            showStartMenu = false
-                            showNotifications = false
-                            if (preferences.autoHideTaskbar) taskbarRevealed = !taskbarRevealed
-                        },
-                        onLongClick = { showDesktopContextMenu = true }
-                    )
             ) {
                 val deskW = maxWidth.value
                 val deskH = maxHeight.value
@@ -404,11 +390,38 @@ fun DesktopShellScreen(
                 customWallpaperBmp?.let { bmp ->
                     Image(
                         bitmap = bmp.asImageBitmap(),
-                        contentDescription = "Desktop Wallpaper",
+                        contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+
+                // Desktop background gesture layer. It sits BEHIND shortcuts and windows, so taps, long-presses
+                // and right-clicks inside a window no longer open the desktop menu or toggle the taskbar
+                // (previously these handlers were on the parent and saw every pointer event, even inside windows).
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                        showDesktopContextMenu = true
+                                    }
+                                }
+                            }
+                        }
+                        .combinedClickable(
+                            onClick = {
+                                showStartMenu = false
+                                showNotifications = false
+                                if (preferences.autoHideTaskbar) taskbarRevealed = !taskbarRevealed
+                            },
+                            onLongClick = { showDesktopContextMenu = true },
+                            onLongClickLabel = "Open desktop menu"
+                        )
+                )
 
                 // Desktop Shortcuts (auto-hide while tiled windows are active when enabled)
                 val hideShortcutsForTiling = preferences.autoHideShortcutsWhenTiled &&
@@ -855,6 +868,23 @@ private fun iconForAppType(type: InternalAppType): ImageVector = when (type) {
     InternalAppType.WEB_APP_MANAGER -> Icons.Default.WebAsset
     InternalAppType.CUSTOM_WEB_APP -> Icons.Default.WebAsset
     InternalAppType.SETTINGS -> Icons.Default.Settings
+}
+
+/**
+ * Decodes a gallery wallpaper at roughly screen resolution. Decoding a 50-200 MP camera photo at full size
+ * needs hundreds of MB and crashed the app with OutOfMemoryError.
+ */
+private fun decodeWallpaperSampled(context: Context, uri: Uri): Bitmap? {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val metrics = context.resources.displayMetrics
+    val target = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1080)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= target) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
 }
 
 private fun readBatteryInfo(context: Context): Pair<Int, Boolean> {

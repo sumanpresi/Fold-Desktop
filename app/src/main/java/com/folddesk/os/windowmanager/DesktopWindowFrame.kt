@@ -2,6 +2,8 @@ package com.folddesk.os.windowmanager
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -88,10 +91,13 @@ fun DesktopWindowFrame(
                 contentDescription = "${window.title} window, ${if (isActive) "active" else "visible"}"
             }
             .pointerInput(window.id) {
-                detectTapGestures(onPress = {
+                // Observe presses in the Initial pass (before children) without consuming them. With the old
+                // detectTapGestures(onPress) the press was missed whenever a child (text field, list, WebView)
+                // consumed it first, so tapping into a background window didn't bring it to the front.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     onFocus()
-                    tryAwaitRelease()
-                })
+                }
             },
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,

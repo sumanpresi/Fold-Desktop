@@ -275,8 +275,20 @@ fun NotesWindow(
                                     if (notes.size > 1) {
                                         IconButton(onClick = {
                                             scope.launch {
+                                                val wasSelected = selectedId == note.id
                                                 noteDao.delete(note)
-                                                if (selectedId == note.id) selectedId = null
+                                                // Open another note. Previously the deleted text stayed on screen with
+                                                // no note behind it, so anything typed next was silently lost.
+                                                if (wasSelected) {
+                                                    notes.firstOrNull { it.id != note.id }?.let { next ->
+                                                        selectedId = next.id
+                                                        title = next.title
+                                                        body = next.content
+                                                        currentRevision = next.revision
+                                                        editGen = 0L; savedGen = 0L; statusLabel = "Saved"
+                                                        onPayloadChange { it.copy(selectedNoteId = next.id) }
+                                                    }
+                                                }
                                             }
                                         }) {
                                             Icon(Icons.Default.Delete, contentDescription = "Delete note")

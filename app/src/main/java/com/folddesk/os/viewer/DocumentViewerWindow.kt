@@ -118,9 +118,16 @@ fun DocumentViewerWindow(
                                 pdfPageCount = renderer.pageCount
                                 val safeIndex = pdfPageIndex.coerceIn(0, (renderer.pageCount - 1).coerceAtLeast(0))
                                 renderer.openPage(safeIndex).use { page ->
+                                    // Scale width and height by the SAME factor. Capping them separately
+                                    // stretched large or landscape pages (e.g. A0 maps) out of proportion.
+                                    val scale = minOf(
+                                        2f,
+                                        2400f / page.width.coerceAtLeast(1),
+                                        3200f / page.height.coerceAtLeast(1)
+                                    )
                                     val bmp = Bitmap.createBitmap(
-                                        (page.width * 2).coerceAtMost(2400),
-                                        (page.height * 2).coerceAtMost(3200),
+                                        (page.width * scale).toInt().coerceAtLeast(1),
+                                        (page.height * scale).toInt().coerceAtLeast(1),
                                         Bitmap.Config.ARGB_8888
                                     )
                                     Canvas(bmp).drawColor(AndroidColor.WHITE)
@@ -133,7 +140,14 @@ fun DocumentViewerWindow(
                 }
                 isImage -> {
                     imageBitmap = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                        // Decode large photos/scans at a bounded size (longest side <= ~4096 px) instead of
+                        // full resolution, which could exhaust memory and crash the app.
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                        var sample = 1
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 4096) sample *= 2
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
                     }
                 }
                 isCsv || isMarkdown || isText -> {

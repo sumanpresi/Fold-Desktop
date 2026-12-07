@@ -158,6 +158,38 @@ fun TextEditorWindow(
 
     val latestBgFlush by rememberUpdatedState(::triggerNonCancellableBackgroundFlush)
 
+    /**
+     * After the text was written to the real file on disk, record that the database copy matches the disk.
+     * Without this, every linked file stayed flagged "unsaved", so reopening it always showed the
+     * "Local draft differs from disk" warning even when nothing had changed.
+     */
+    suspend fun markLinkedFileSynced() {
+        val draft = buildDraftEntity(markDiskSynced = true) ?: return
+        val gen = dirtyTracker.beginSave()
+        val result = onPersistAtomically(draft, dirtyTracker.baseRevision, gen)
+        saveStatus = dirtyTracker.onSaveResult(result)
+    }
+
+    /** Writes the current text to the linked SAF file (if any). Returns null when the document has no linked file. */
+    suspend fun writeLinkedFile(): Boolean? {
+        val linked = savedDocs.find { it.id == activeDocId }?.linkedUri ?: return null
+        if (loadedFileTruncated) return false
+        val ok = fileRepository.writeTextFile(Uri.parse(linked), bodyDraft)
+        if (ok) markLinkedFileSynced()
+        return ok
+    }
+
+    fun switchToDocument(doc: EditorDocumentEntity) {
+        activeDocId = doc.id
+        titleDraft = doc.title
+        bodyDraft = doc.content
+        dirtyTracker.resetLoaded(doc.revision)
+        conflictRemoteDoc = null
+        safConflictDiskContent = null
+        saveStatus = EditorSaveStatus(SaveStatusKind.SAVED, "Saved (Rev ${doc.revision})")
+        onPayloadChange { it.copy(activeEditorDocId = doc.id) }
+    }
+
     DisposableEffect(lifecycleOwner, windowId) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
@@ -175,14 +207,14 @@ fun TextEditorWindow(
     LaunchedEffect(saveSignal, windowId) {
         saveSignal.collect { targetId ->
             if (targetId == windowId) {
+                // commitSaveSuspend() returns null when auto-save already stored everything. That is still a
+                // successful save; previously Ctrl+S then skipped writing the linked file on disk entirely.
                 val res = commitSaveSuspend()
-                if (res is DocumentSaveResult.Saved) {
-                    val linked = savedDocs.find { it.id == activeDocId }?.linkedUri
-                    if (linked != null && !loadedFileTruncated) {
-                        val ok = fileRepository.writeTextFile(Uri.parse(linked), bodyDraft)
-                        onStatusMessage(if (ok) "Saved '${titleDraft}' to SAF file & database (Ctrl+S)." else "Saved locally; SAF export failed.")
-                    } else {
-                        onStatusMessage("Saved '${titleDraft}' (Rev ${res.entity.revision}) (Ctrl+S).")
+                if (res == null || res is DocumentSaveResult.Saved) {
+                    when (writeLinkedFile()) {
+                        true -> onStatusMessage("Saved '${titleDraft}' to file & database (Ctrl+S).")
+                        false -> onStatusMessage("Saved locally; writing to the file failed. Use Export.")
+                        null -> onStatusMessage("Saved '${titleDraft}' (Ctrl+S).")
                     }
                 }
             }
@@ -344,7 +376,10 @@ fun TextEditorWindow(
                             bodyDraft = diskText
                             dirtyTracker.onUserEdit()
                             safConflictDiskContent = null
-                            scope.launch { commitSaveSuspend() }
+                            scope.launch {
+                                commitSaveSuspend()
+                                markLinkedFileSynced()
+                            }
                         }) { Text("Reload Disk") }
                     }
                 }
@@ -411,14 +446,7 @@ fun TextEditorWindow(
                                 onClick = {
                                     scope.launch {
                                         commitSaveSuspend()
-                                        activeDocId = doc.id
-                                        titleDraft = doc.title
-                                        bodyDraft = doc.content
-                                        dirtyTracker.resetLoaded(doc.revision)
-                                        conflictRemoteDoc = null
-                                        safConflictDiskContent = null
-                                        saveStatus = EditorSaveStatus(SaveStatusKind.SAVED, "Saved (Rev ${doc.revision})")
-                                        onPayloadChange { it.copy(activeEditorDocId = doc.id) }
+                                        switchToDocument(savedDocs.find { it.id == doc.id } ?: doc)
                                     }
                                 },
                                 label = {
@@ -430,9 +458,14 @@ fun TextEditorWindow(
                                         IconButton(
                                             onClick = {
                                                 scope.launch {
-                                                    if (activeDocId == doc.id) commitSaveSuspend()
+                                                    val wasActive = activeDocId == doc.id
                                                     dao.delete(doc)
-                                                    if (activeDocId == doc.id) activeDocId = null
+                                                    // Move to another document. Previously the editor kept showing the
+                                                    // deleted text with no document behind it, and anything typed
+                                                    // afterwards was silently never saved.
+                                                    if (wasActive) {
+                                                        savedDocs.firstOrNull { it.id != doc.id }?.let { switchToDocument(it) }
+                                                    }
                                                 }
                                             },
                                             modifier = Modifier.size(18.dp)
@@ -528,13 +561,14 @@ fun TextEditorWindow(
                 IconButton(onClick = {
                     scope.launch {
                         val res = commitSaveSuspend()
-                        val linked = savedDocs.find { it.id == activeDocId }?.linkedUri
                         if (res is DocumentSaveResult.Saved || res == null) {
-                            if (linked != null && !loadedFileTruncated) {
-                                val ok = fileRepository.writeTextFile(Uri.parse(linked), bodyDraft)
-                                onStatusMessage(if (ok) "Saved to linked SAF file." else "Export via Save As instead.")
-                            } else {
-                                onExportDocument(titleDraft.ifBlank { "note.md" }, bodyDraft)
+                            when (writeLinkedFile()) {
+                                true -> onStatusMessage("Saved to linked file.")
+                                false -> {
+                                    onStatusMessage("Could not write to the original file. Choose where to save a copy.")
+                                    onExportDocument(titleDraft.ifBlank { "note.md" }, bodyDraft)
+                                }
+                                null -> onExportDocument(titleDraft.ifBlank { "note.md" }, bodyDraft)
                             }
                         }
                     }
@@ -591,11 +625,7 @@ fun TextEditorWindow(
                                     .clickable {
                                         scope.launch {
                                             commitSaveSuspend()
-                                            activeDocId = doc.id
-                                            titleDraft = doc.title
-                                            bodyDraft = doc.content
-                                            dirtyTracker.resetLoaded(doc.revision)
-                                            onPayloadChange { it.copy(activeEditorDocId = doc.id) }
+                                            switchToDocument(savedDocs.find { it.id == doc.id } ?: doc)
                                         }
                                     }
                                     .padding(vertical = 6.dp, horizontal = 4.dp)

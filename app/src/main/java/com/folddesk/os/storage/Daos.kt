@@ -57,7 +57,9 @@ interface WorkspaceDao {
                     pinnedAppsJson = pinnedAppsJson ?: existing.pinnedAppsJson,
                     uiScale = uiScale ?: existing.uiScale,
                     wallpaperPreset = wallpaperPreset ?: existing.wallpaperPreset,
-                    customWallpaperUri = customWallpaperUri ?: existing.customWallpaperUri,
+                    // When the caller supplies the full appearance (preset given), a null photo URI means
+                    // "no photo wallpaper" and must be stored, otherwise a removed photo comes back.
+                    customWallpaperUri = if (wallpaperPreset != null) customWallpaperUri else existing.customWallpaperUri,
                     updatedAt = nowMs
                 )
             )

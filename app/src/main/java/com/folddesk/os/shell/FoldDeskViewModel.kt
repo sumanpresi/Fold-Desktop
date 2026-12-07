@@ -24,6 +24,7 @@ import com.folddesk.os.storage.WorkspaceEntity
 import com.folddesk.os.ui.theme.ThemeMode
 import com.folddesk.os.webapps.WebAppRepository
 import com.folddesk.os.windowmanager.DesktopWindow
+import com.folddesk.os.windowmanager.HingeGeometryDp
 import com.folddesk.os.windowmanager.InputUiMode
 import com.folddesk.os.windowmanager.InternalAppType
 import com.folddesk.os.windowmanager.SnapTargetPreview
@@ -118,6 +119,12 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     val saveSignal: SharedFlow<String> = _saveSignal.asSharedFlow()
 
     private val _deskSizeDp = MutableStateFlow(Pair(840f, 620f))
+
+    /** Top-left of the desktop canvas inside the app window, in dp (below the top bar / status bar). */
+    private var deskOriginDp: Pair<Float, Float> = Pair(0f, 0f)
+
+    /** True while a workspace switch is in flight, so stray saves cannot write one workspace's windows into another. */
+    private var isSwitchingWorkspace = false
     private var activeWorkspaceId: String = "general_productivity"
     private var preCoverRects: Map<String, Pair<WindowRectDp, Int>> = emptyMap()
 
@@ -139,7 +146,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
                 val (w, h) = _deskSizeDp.value
                 var list = windowEngine.createWindow(emptyList(), InternalAppType.NOTES, w, h)
                 list = windowEngine.createWindow(list, InternalAppType.TEXT_EDITOR, w, h)
-                val arranged = windowEngine.arrangeLayout(list, _layoutMode.value, w, h, _displayState.value.hingeGeometryDp, _splitRatio.value)
+                val arranged = windowEngine.arrangeLayout(list, _layoutMode.value, w, h, deskHinge(), _splitRatio.value)
                 updateWindowsWithLifecycle(arranged)
                 persistCurrentWorkspace()
             }
@@ -176,7 +183,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
 
         if (formChanged || orientationChanged || postureChanged) {
             val (w, h) = _deskSizeDp.value
-            val hinge = state.hingeGeometryDp
+            val hinge = deskHinge()
 
             if (prev.formFactor != ScreenFormFactor.COVER_COMPACT &&
                 state.formFactor == ScreenFormFactor.COVER_COMPACT
@@ -208,12 +215,35 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * The fold/hinge reported by Jetpack WindowManager is in whole-window coordinates, but windows are laid
+     * out inside the desktop canvas, which starts below the top bar (and status bar). Translate the hinge
+     * into canvas coordinates so a horizontal (tabletop) fold splits the desktop at the real crease.
+     */
+    private fun deskHinge(): HingeGeometryDp? {
+        val h = _displayState.value.hingeGeometryDp ?: return null
+        val (ox, oy) = deskOriginDp
+        if (ox == 0f && oy == 0f) return h
+        return h.copy(left = h.left - ox, right = h.right - ox, top = h.top - oy, bottom = h.bottom - oy)
+    }
+
+    fun updateDeskOriginDp(xDp: Float, yDp: Float) {
+        val (px, py) = deskOriginDp
+        if (kotlin.math.abs(px - xDp) < 1f && kotlin.math.abs(py - yDp) < 1f) return
+        deskOriginDp = Pair(xDp, yDp)
+        val hingeGeometry = _displayState.value.hingeGeometryDp ?: return
+        if (!hingeGeometry.isSeparating || _layoutMode.value == WindowLayoutMode.FREEFORM) return
+        val (w, h) = _deskSizeDp.value
+        val arranged = windowEngine.arrangeLayout(_windows.value, _layoutMode.value, w, h, deskHinge(), _splitRatio.value)
+        updateWindowsWithLifecycle(arranged)
+    }
+
     fun updateDeskAreaDp(widthDp: Float, heightDp: Float) {
         if (widthDp <= 0f || heightDp <= 0f) return
         val prev = _deskSizeDp.value
         if (kotlin.math.abs(prev.first - widthDp) > 4f || kotlin.math.abs(prev.second - heightDp) > 4f) {
             _deskSizeDp.value = Pair(widthDp, heightDp)
-            val hinge = _displayState.value.hingeGeometryDp
+            val hinge = deskHinge()
             val next = if (_layoutMode.value == WindowLayoutMode.FREEFORM) {
                 windowEngine.clampToBounds(_windows.value, widthDp, heightDp)
             } else {
@@ -241,7 +271,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         val arranged = if (_layoutMode.value == WindowLayoutMode.FREEFORM) {
             created
         } else {
-            windowEngine.arrangeLayout(created, _layoutMode.value, w, h, _displayState.value.hingeGeometryDp, _splitRatio.value)
+            windowEngine.arrangeLayout(created, _layoutMode.value, w, h, deskHinge(), _splitRatio.value)
         }
         val newPage = arranged.lastOrNull()?.pageIndex ?: 0
         updateWindowsWithLifecycle(arranged, targetPage = newPage)
@@ -296,13 +326,28 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
 
     fun updateWindowPayload(id: String, transform: (WindowPayload) -> WindowPayload) {
         _windows.update { windowEngine.updateWindowPayload(it, id, transform) }
-        persistCurrentWorkspace()
+        // Payload changes arrive in bursts (every keystroke in a search box, every browser page load).
+        // Coalesce them instead of rewriting the whole workspace in the database each time.
+        payloadPersistJob?.cancel()
+        payloadPersistJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(400)
+            persistCurrentWorkspaceSuspend()
+        }
     }
+
+    private var payloadPersistJob: kotlinx.coroutines.Job? = null
 
     /**
      * B02 Fix: Focus/restore recomputes tiled layout if the window was minimized so it never overlaps!
      */
     fun focusWindow(id: String) {
+        val current = _windows.value
+        val target = current.find { it.id == id } ?: return
+        val alreadyFront = !target.isMinimized &&
+            target.pageIndex == _activePage.value &&
+            current.filter { it.pageIndex == target.pageIndex && !it.isMinimized }.maxOfOrNull { it.zIndex } == target.zIndex
+        // Every tap inside a window calls focus; skip the re-layout and database write when nothing changes.
+        if (alreadyFront) return
         val (w, h) = _deskSizeDp.value
         val next = windowEngine.focusWindowWithLayout(
             windows = _windows.value,
@@ -310,7 +355,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             mode = _layoutMode.value,
             deskWidthDp = w,
             deskHeightDp = h,
-            hinge = _displayState.value.hingeGeometryDp,
+            hinge = deskHinge(),
             splitRatio = _splitRatio.value
         )
         val targetPage = next.find { it.id == id }?.pageIndex ?: _activePage.value
@@ -329,7 +374,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             mode = _layoutMode.value,
             deskWidthDp = w,
             deskHeightDp = h,
-            hinge = _displayState.value.hingeGeometryDp,
+            hinge = deskHinge(),
             splitRatio = _splitRatio.value
         )
         updateWindowsWithLifecycle(next)
@@ -354,7 +399,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             mode = _layoutMode.value,
             deskWidthDp = w,
             deskHeightDp = h,
-            hinge = _displayState.value.hingeGeometryDp,
+            hinge = deskHinge(),
             splitRatio = _splitRatio.value
         )
         updateWindowsWithLifecycle(next)
@@ -418,13 +463,23 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         updateWindowsWithLifecycle(cycled)
     }
 
+    /**
+     * Dragging or resizing a tiled window switches the desktop to free-form. Free-form has no pages, so bring
+     * every window onto one page; otherwise windows tiled onto page 2+ would silently vanish mid-drag.
+     */
+    private fun leaveTiledModeForManualEdit(): List<DesktopWindow> {
+        if (_layoutMode.value == WindowLayoutMode.FREEFORM) return _windows.value
+        _layoutMode.value = WindowLayoutMode.FREEFORM
+        return _windows.value.map { if (it.pageIndex != 0) it.copy(pageIndex = 0) else it }
+    }
+
     fun moveWindow(id: String, dxDp: Float, dyDp: Float) {
         val (w, h) = _deskSizeDp.value
-        _layoutMode.value = WindowLayoutMode.FREEFORM
-        val moved = windowEngine.moveWindow(_windows.value, id, dxDp, dyDp, w, h)
+        val base = leaveTiledModeForManualEdit()
+        val moved = windowEngine.moveWindow(base, id, dxDp, dyDp, w, h)
         val target = moved.find { it.id == id }
         _snapPreview.value = target?.let {
-            windowEngine.computeSnapPreview(it, w, h, _displayState.value.hingeGeometryDp)
+            windowEngine.computeSnapPreview(it, w, h, deskHinge())
         }
         updateWindowsWithLifecycle(moved, targetPage = 0)
     }
@@ -432,15 +487,15 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     fun finishMoveWindow(id: String) {
         val (w, h) = _deskSizeDp.value
         _snapPreview.value = null
-        val snapped = windowEngine.applyEdgeSnap(_windows.value, id, w, h, _displayState.value.hingeGeometryDp)
+        val snapped = windowEngine.applyEdgeSnap(_windows.value, id, w, h, deskHinge())
         updateWindowsWithLifecycle(snapped, targetPage = 0)
         persistCurrentWorkspace()
     }
 
     fun resizeWindow(id: String, dwDp: Float, dhDp: Float) {
         val (w, h) = _deskSizeDp.value
-        _layoutMode.value = WindowLayoutMode.FREEFORM
-        val resized = windowEngine.resizeWindow(_windows.value, id, dwDp, dhDp, w, h)
+        val base = leaveTiledModeForManualEdit()
+        val resized = windowEngine.resizeWindow(base, id, dwDp, dhDp, w, h)
         updateWindowsWithLifecycle(resized, targetPage = 0)
     }
 
@@ -460,7 +515,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             _layoutMode.value,
             w,
             h,
-            _displayState.value.hingeGeometryDp,
+            deskHinge(),
             clamped
         )
         updateWindowsWithLifecycle(arranged)
@@ -472,7 +527,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
 
     fun arrangeLayout(mode: WindowLayoutMode) {
         val (w, h) = _deskSizeDp.value
-        val hinge = _displayState.value.hingeGeometryDp
+        val hinge = deskHinge()
         _layoutMode.value = mode
         val arranged = windowEngine.arrangeLayout(_windows.value, mode, w, h, hinge, _splitRatio.value)
         updateWindowsWithLifecycle(arranged)
@@ -490,22 +545,30 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     fun activeWindowId(): String? = windowEngine.activeWindowId(_windows.value, _activePage.value)
 
     fun switchWorkspace(workspaceId: String) {
+        if (isSwitchingWorkspace) return
         viewModelScope.launch {
             persistCurrentWorkspaceSuspend()
-            activeWorkspaceId = workspaceId
-            preferencesStore.setActiveWorkspaceId(workspaceId)
-            val loaded = workspaceManager.loadWorkspaceState(workspaceId)
-            val (w, h) = _deskSizeDp.value
-            _layoutMode.value = loaded.layoutMode
-            _splitRatio.value = loaded.splitRatio
-            preferencesStore.setUiScale(loaded.uiScale)
-            preferencesStore.setWallpaperPreset(loaded.wallpaperPreset)
-            if (loaded.customWallpaperUri != null) {
+            isSwitchingWorkspace = true
+            try {
+                // Load first, then swap id + windows together with no suspension point in between, so a save
+                // triggered mid-switch can never write the old workspace's windows under the new id.
+                val loaded = workspaceManager.loadWorkspaceState(workspaceId)
+                val (w, h) = _deskSizeDp.value
+                activeWorkspaceId = workspaceId
+                _layoutMode.value = loaded.layoutMode
+                _splitRatio.value = loaded.splitRatio
+                val clamped = windowEngine.clampToBounds(loaded.windows, w, h)
+                updateWindowsWithLifecycle(clamped, targetPage = loaded.activePage)
+
+                preferencesStore.setActiveWorkspaceId(workspaceId)
+                preferencesStore.setUiScale(loaded.uiScale)
+                preferencesStore.setWallpaperPreset(loaded.wallpaperPreset)
+                // Always apply (including null) so one workspace's photo wallpaper doesn't leak into another.
                 preferencesStore.setCustomWallpaperUri(loaded.customWallpaperUri)
+                preferencesStore.setPinnedTaskbarAppsCsv(loaded.pinnedApps.joinToString(",") { it.name })
+            } finally {
+                isSwitchingWorkspace = false
             }
-            preferencesStore.setPinnedTaskbarAppsCsv(loaded.pinnedApps.joinToString(",") { it.name })
-            val clamped = windowEngine.clampToBounds(loaded.windows, w, h)
-            updateWindowsWithLifecycle(clamped, targetPage = loaded.activePage)
             refreshWorkspaceSnapshots()
             pushNotification("Switched workspace profile (layout: ${loaded.layoutMode.name}).")
         }
@@ -556,6 +619,8 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { preferencesStore.setThemeMode(mode) }
     fun setWallpaperPreset(preset: String) = viewModelScope.launch {
         preferencesStore.setWallpaperPreset(preset)
+        // A photo wallpaper is drawn on top of the gradient, so picking a preset must remove it to have any effect.
+        preferencesStore.setCustomWallpaperUri(null)
         persistCurrentWorkspaceSuspend()
     }
     fun setCustomWallpaperUri(uri: String?) = viewModelScope.launch {
@@ -594,12 +659,15 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun persistCurrentWorkspaceSuspend() {
+        if (isSwitchingWorkspace) return
         val snapshot = _windows.value
         val mode = _layoutMode.value
         val wsId = activeWorkspaceId
         val page = _activePage.value
         val ratio = _splitRatio.value
-        val prefs = preferences.value
+        // Read straight from DataStore: the `preferences` StateFlow can lag a value written a moment ago
+        // (e.g. right after pinning an app or changing wallpaper), which used to save stale settings.
+        val prefs = runCatching { preferencesStore.preferencesFlow.first() }.getOrElse { preferences.value }
         val pinned = parsePinnedApps(prefs.pinnedTaskbarAppsCsv)
         withContext(NonCancellable) {
             workspaceManager.saveWorkspaceWindows(

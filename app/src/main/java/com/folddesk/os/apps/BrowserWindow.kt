@@ -91,6 +91,24 @@ object BrowserTabStateManager {
         return Pair(listOf(firstTab), firstTab.id)
     }
 
+    /**
+     * Treats address-bar text that is clearly not a web address (contains spaces, or has no dot and no
+     * scheme, e.g. "deccan traps basalt") as a search. Previously such input became "https://deccan traps basalt"
+     * and was rejected as an unsafe URL. Returns null when the text should be treated as an address.
+     */
+    fun searchUrlIfQuery(raw: String): String? {
+        val text = raw.trim()
+        if (text.isEmpty() || text.contains("://")) return null
+        val lower = text.lowercase()
+        if (lower.startsWith("javascript:") || lower.startsWith("data:") || lower.startsWith("file:") ||
+            lower.startsWith("content:") || lower.startsWith("intent:") || lower.startsWith("blob:") ||
+            lower.startsWith("about:")
+        ) return null
+        val looksLikeHost = !text.contains(' ') && (text.contains('.') || lower.startsWith("localhost"))
+        if (looksLikeHost) return null
+        return DEFAULT_HOME_URL + "/?q=" + java.net.URLEncoder.encode(text, "UTF-8")
+    }
+
     fun closeTab(
         tabs: List<SavedBrowserTab>,
         activeId: String,
@@ -285,7 +303,7 @@ fun BrowserWindow(
     }
 
     fun navigateTo(raw: String) {
-        val valid = UrlSecurityPolicy.normalizeAndValidate(raw)
+        val valid = UrlSecurityPolicy.normalizeAndValidate(BrowserTabStateManager.searchUrlIfQuery(raw) ?: raw)
         if (valid == null) {
             onStatusMessage("Blocked invalid or unsafe URL. Only http:// and https:// are allowed.")
             return
