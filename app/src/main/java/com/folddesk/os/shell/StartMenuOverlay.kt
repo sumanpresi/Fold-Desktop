@@ -146,7 +146,8 @@ fun StartMenuOverlay(
     Surface(
         tonalElevation = 0.dp,
         shadowElevation = 16.dp,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+        // Fully opaque: a translucent panel let the window text underneath show through.
+        color = MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
         shape = RoundedCornerShape(12.dp),
         modifier = modifier
