@@ -1,12 +1,9 @@
 package com.folddesk.os.ui
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.folddesk.os.MainActivity
 import org.junit.Rule
@@ -40,7 +37,10 @@ class ShellScreenshotTest {
 
     private fun save(name: String) {
         val dir = File("build/outputs/screenshots").apply { mkdirs() }
-        val bmp = compose.onRoot().captureToImage().asAndroidBitmap()
+        // captureToImage() waits for a frame that never arrives under Robolectric, so draw the window directly.
+        val view = compose.activity.window.decorView
+        val bmp = Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(android.graphics.Canvas(bmp)) }
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
@@ -50,7 +50,7 @@ class ShellScreenshotTest {
         save("01_desktop")
         compose.onNodeWithContentDescription("Start Menu").performClick()
         settle()
-        save("02_start_menu")
         compose.onNodeWithText("FoldDesk Start").assertExists()
+        save("02_start_menu")
     }
 }

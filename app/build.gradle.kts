@@ -24,8 +24,10 @@ android {
         applicationId = "com.folddesk.os"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.2.1"
+        // CI passes its run number so every APK is a newer version than the last.
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
+        versionName = "1.3.0"
+        buildConfigField("String", "BUILD_LABEL", "\"build ${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -34,6 +36,14 @@ android {
     }
 
     signingConfigs {
+        // One fixed debug key, committed to the repo, so each debug APK can be
+        // installed over the previous one (Android rejects updates whose key changes).
+        create("sharedDebug") {
+            storeFile = file("folddesk-shared-debug.jks")
+            storePassword = "folddesk"
+            keyAlias = "folddesk"
+            keyPassword = "folddesk"
+        }
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = file(releaseKeystorePath!!)
@@ -46,8 +56,8 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("sharedDebug")
             isMinifyEnabled = false
         }
         release {

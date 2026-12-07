@@ -79,6 +79,11 @@ fun SettingsWindow(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Text(
+            "FoldDesk OS ${com.folddesk.os.BuildConfig.VERSION_NAME} (${com.folddesk.os.BuildConfig.BUILD_LABEL})",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Text("Input Mode & Accessibility Scaling", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
             text = "Effective mode right now: ${displayState.resolveEffectiveInputMode(preferences.inputUiMode).name} (Touch enforces 48dp minimum targets).",

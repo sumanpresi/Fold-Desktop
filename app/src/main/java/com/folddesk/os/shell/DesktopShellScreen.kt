@@ -324,6 +324,12 @@ fun DesktopShellScreen(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = com.folddesk.os.BuildConfig.BUILD_LABEL,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     if (totalPages > 1) {
                         Spacer(Modifier.width(4.dp))
