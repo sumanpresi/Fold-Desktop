@@ -813,9 +813,6 @@ fun DesktopShellScreen(
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                         onAddToDesktop = { viewModel.addToDesktop(it) },
                         pinnedApps = pinnedRefs,
-                    runningApps = popupPackages.map { AppRef.Android(it) },
-                    onPin = { viewModel.pinToTaskbar(it) },
-                    onForgetRunning = { (it as? AppRef.Android)?.let { a -> viewModel.forgetPopupApp(a.packageName) } },
                         onTogglePin = { ref ->
                             if (pinnedRefs.any { it.key == ref.key }) viewModel.unpinFromTaskbar(ref) else viewModel.pinToTaskbar(ref)
                         },
