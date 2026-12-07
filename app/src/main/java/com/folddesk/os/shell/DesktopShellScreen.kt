@@ -42,6 +42,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Eject
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -153,7 +155,9 @@ fun DesktopShellScreen(
     onRequestAuthorizeFolder: () -> Unit,
     onRequestPickFileForViewer: () -> Unit,
     onRequestExportDocument: (String, String) -> Unit,
-    onRequestPickWallpaper: () -> Unit
+    onRequestPickWallpaper: () -> Unit,
+    onRequestDriveAccess: (android.content.Intent) -> Unit = {},
+    onRequestAddLocation: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val baseDensity = LocalDensity.current
@@ -181,6 +185,20 @@ fun DesktopShellScreen(
     var showAddAppDialog by remember { mutableStateOf(false) }
     var showDefaultApps by remember { mutableStateOf(false) }
     var taskbarRevealed by remember { mutableStateOf(true) }
+    var showWallpaperPicker by remember { mutableStateOf(false) }
+    var showDrivesPanel by remember { mutableStateOf(false) }
+    var taskbarTopPx by remember { mutableStateOf(0f) }
+    var pinDropHover by remember { mutableStateOf(false) }
+    val drives by viewModel.drives.collectAsState()
+    val storageLocationsVersion by viewModel.storageLocationsVersion.collectAsState()
+
+    // Attached USB drives / SD cards: check every few seconds (cheap; no broadcast permission needed).
+    LaunchedEffect(Unit) {
+        while (true) {
+            viewModel.refreshDrives()
+            delay(3_000)
+        }
+    }
 
     var timeLabel by remember { mutableStateOf("") }
     var dateLabel by remember { mutableStateOf("") }
@@ -229,6 +247,9 @@ fun DesktopShellScreen(
     val pinnedApps = remember(preferences.pinnedTaskbarAppsCsv) {
         viewModel.parsePinnedApps(preferences.pinnedTaskbarAppsCsv)
     }
+    val pinnedRefs = remember(preferences.taskbarPinsCsv, preferences.pinnedTaskbarAppsCsv) {
+        viewModel.taskbarPins(preferences)
+    }
     val favoriteRefs = remember(preferences.favoriteAppsCsv) {
         viewModel.favoriteRefs(preferences.favoriteAppsCsv)
     }
@@ -240,11 +261,7 @@ fun DesktopShellScreen(
     }
 
     val wallpaperBrush = remember(preferences.wallpaperPreset) {
-        when (preferences.wallpaperPreset) {
-            "ocean_blue" -> Brush.linearGradient(listOf(Color(0xFF0C2D48), Color(0xFF145DA0), Color(0xFF0F172A)))
-            "forest_dusk" -> Brush.linearGradient(listOf(Color(0xFF0B2B26), Color(0xFF1E4D3B), Color(0xFF0F1F1C)))
-            else -> Brush.linearGradient(listOf(Color(0xFF0F172A), Color(0xFF1E3A5F), Color(0xFF132238)))
-        }
+        wallpaperBrushFor(preferences.wallpaperPreset)
     }
 
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
@@ -466,33 +483,57 @@ fun DesktopShellScreen(
                     (layoutMode == WindowLayoutMode.SIDE_BY_SIDE || layoutMode == WindowLayoutMode.FOUR_GRID)
 
                 if (preferences.showDesktopIcons && !hideShortcutsForTiling) {
-                    // Two-column icon grid like the design prototype. Each desktop has its own icons:
-                    // built-in tools and Android apps the user added (long-press an icon for options).
+                    // Freely arranged icons: drag to any spot (saved per desktop), drop on the taskbar to pin.
+                    // Long-press an icon for options. Attached USB drives / SD cards appear here too.
                     val tileW = if (preferences.compactShortcutGrid) 76.dp else 84.dp
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier
-                            .width(tileW * 2 + 24.dp)
-                            .fillMaxHeight()
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (preferences.compactShortcutGrid) 4.dp else 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        items(desktopItems, key = { it.key }) { ref ->
-                            DesktopAppTile(
+                    val tileH = (preferences.shortcutIconSizeDp + 66).dp
+                    val appByKey = desktopItems.associateBy { it.key }
+                    val driveByKey = drives.associateBy { it.key }
+                    val iconKeys = desktopItems.map { it.key } + drives.map { it.key } + "add_app_tile"
+                    val savedPositions = remember(preferences.desktopIconPositionsRaw, preferences.activeWorkspaceId) {
+                        viewModel.iconPositions(preferences.desktopIconPositionsRaw, preferences.activeWorkspaceId)
+                    }
+                    DesktopIconLayer(
+                        keys = iconKeys,
+                        savedPositions = savedPositions,
+                        cellWidth = tileW,
+                        cellHeight = tileH,
+                        taskbarTopInWindowPx = taskbarTopPx,
+                        onPositionsChanged = { viewModel.saveIconPositions(it) },
+                        onDropOnTaskbar = { key ->
+                            val ref = appByKey[key]
+                            if (ref != null) viewModel.pinToTaskbar(ref)
+                            else viewModel.pushNotification("Only apps can be pinned to the taskbar.")
+                        },
+                        onDragOverTaskbar = { pinDropHover = it },
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                    ) { key ->
+                        val ref = appByKey[key]
+                        val drive = driveByKey[key]
+                        when {
+                            ref != null -> DesktopAppTile(
                                 ref = ref,
                                 label = viewModel.labelFor(ref),
                                 installedApps = installedApps,
                                 iconSizeDp = preferences.shortcutIconSizeDp,
                                 isFavorite = favoriteRefs.any { it.key == ref.key },
+                                isPinned = pinnedRefs.any { it.key == ref.key },
                                 onOpen = { viewModel.launchApp(ref) },
                                 onOpenFullScreen = { viewModel.launchApp(ref, popup = false) },
                                 onToggleFavorite = { viewModel.toggleFavorite(ref) },
+                                onTogglePin = {
+                                    if (pinnedRefs.any { it.key == ref.key }) viewModel.unpinFromTaskbar(ref)
+                                    else viewModel.pinToTaskbar(ref)
+                                },
                                 onRemove = { viewModel.removeFromDesktop(ref) }
                             )
-                        }
-                        item(key = "add_app_tile") {
-                            DesktopAddTile(iconSizeDp = preferences.shortcutIconSizeDp) { showAddAppDialog = true }
+                            drive != null -> DesktopDriveTile(
+                                label = drive.label,
+                                iconSizeDp = preferences.shortcutIconSizeDp,
+                                onOpen = { viewModel.openDrive(drive)?.let(onRequestDriveAccess) },
+                                onEject = { viewModel.ejectDrive(drive) }
+                            )
+                            else -> DesktopAddTile(iconSizeDp = preferences.shortcutIconSizeDp) { showAddAppDialog = true }
                         }
                     }
                 }
@@ -537,6 +578,10 @@ fun DesktopShellScreen(
                     DropdownMenuItem(
                         text = { Text("New desktop") },
                         onClick = { showDesktopContextMenu = false; viewModel.createDesktop() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Change wallpaper") },
+                        onClick = { showDesktopContextMenu = false; showWallpaperPicker = true }
                     )
                     DropdownMenuItem(
                         text = { Text("Default apps") },
@@ -638,7 +683,9 @@ fun DesktopShellScreen(
                                     onRequestAuthorizeFolder = onRequestAuthorizeFolder,
                                     onOpenInViewer = { uri, name, mime -> viewModel.openFileWithDefault(uri, name, mime) },
                                     onOpenInEditor = { uri, name -> viewModel.openFileInEditor(uri, name) },
-                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                    onStatusMessage = { viewModel.pushNotification(it) },
+                                    storageLocations = remember(storageLocationsVersion, drives) { viewModel.storageLocations() },
+                                    onRequestAddLocation = onRequestAddLocation
                                 )
                                 InternalAppType.DOCUMENT_VIEWER -> DocumentViewerWindow(
                                     payload = win.payload,
@@ -717,7 +764,7 @@ fun DesktopShellScreen(
                                     preferences = preferences,
                                     displayState = displayState,
                                     workspaces = workspaces,
-                                    pinnedApps = pinnedApps,
+                                    pinnedApps = pinnedRefs.mapNotNull { (it as? AppRef.Tool)?.type },
                                     securityManager = viewModel.securityManager,
                                     integrationManager = viewModel.integrationManager,
                                     onSetThemeMode = { viewModel.setThemeMode(it) },
@@ -731,13 +778,18 @@ fun DesktopShellScreen(
                                     onSetInputUiMode = { viewModel.setInputUiMode(it) },
                                     onSetUiScale = { viewModel.setUiScale(it) },
                                     onSetAutoHideTaskbar = { viewModel.setAutoHideTaskbar(it) },
-                                    onTogglePinnedApp = { viewModel.togglePinnedTaskbarApp(it) },
+                                    onTogglePinnedApp = { type ->
+                                        val ref = AppRef.Tool(type)
+                                        if (pinnedRefs.any { it.key == ref.key }) viewModel.unpinFromTaskbar(ref) else viewModel.pinToTaskbar(ref)
+                                    },
                                     onSelectWorkspace = { viewModel.switchWorkspace(it) },
+                onDeleteDesktop = { viewModel.deleteDesktop(it) },
                                     onCreateWorkspace = { name, desc -> viewModel.createWorkspace(name, desc) },
                                     onDeleteWorkspace = { viewModel.deleteWorkspace(it) },
                                     onStatusMessage = { viewModel.pushNotification(it) },
                                     onOpenDefaultApps = { showDefaultApps = true },
-                                    onOpenAddApps = { showAddAppDialog = true }
+                                    onOpenAddApps = { showAddAppDialog = true },
+                                    onSetShellStyle = { viewModel.setShellStyle(it) }
                                 )
                             }
                         }
@@ -757,6 +809,10 @@ fun DesktopShellScreen(
                         },
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                         onAddToDesktop = { viewModel.addToDesktop(it) },
+                        pinnedApps = pinnedRefs,
+                        onTogglePin = { ref ->
+                            if (pinnedRefs.any { it.key == ref.key }) viewModel.unpinFromTaskbar(ref) else viewModel.pinToTaskbar(ref)
+                        },
                         notes = allNotes,
                         documents = allDocuments,
                         installedApps = installedApps,
@@ -780,6 +836,51 @@ fun DesktopShellScreen(
                         iconProvider = ::appIconFor,
                         modifier = Modifier.align(Alignment.BottomStart).zIndex(OVERLAY_Z + 2f)
                     )
+                }
+
+                // External storage panel (bottom-left): open or eject attached drives.
+                if (showDrivesPanel && drives.isNotEmpty()) {
+                    Surface(
+                        tonalElevation = 12.dp,
+                        shadowElevation = 12.dp,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                            .width(300.dp)
+                            .zIndex(OVERLAY_Z + 2f)
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("External storage", style = MaterialTheme.typography.titleSmall)
+                            drives.forEach { d ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Usb, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(d.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (d.readOnly) Text("Read-only", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    TextButton(onClick = {
+                                        showDrivesPanel = false
+                                        viewModel.openDrive(d)?.let(onRequestDriveAccess)
+                                    }) { Text("Open") }
+                                    TextButton(onClick = {
+                                        showDrivesPanel = false
+                                        viewModel.ejectDrive(d)
+                                    }) {
+                                        Icon(Icons.Default.Eject, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(2.dp))
+                                        Text("Eject")
+                                    }
+                                }
+                            }
+                            Text(
+                                "Eject opens Android's storage screen: tap the drive there and choose Unmount before unplugging.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
                 // Notification & Status Panel
@@ -831,12 +932,26 @@ fun DesktopShellScreen(
             }
 
             // Bottom Adaptive Taskbar (supports optional auto-hide)
-            if (!preferences.autoHideTaskbar || taskbarRevealed) {
+            if (!preferences.autoHideTaskbar || taskbarRevealed) Box(
+                Modifier.onGloballyPositioned { taskbarTopPx = it.positionInWindow().y }
+            ) {
                 DesktopTaskbar(
                     formFactor = displayState.formFactor,
                     availableWidthDp = displayState.widthDp,
                     isTouchMode = isTouchMode,
-                    pinnedApps = pinnedApps,
+                    pinnedApps = pinnedRefs,
+                    installedApps = installedApps,
+                    onLaunchPinned = { viewModel.launchApp(it) },
+                    onUnpin = { viewModel.unpinFromTaskbar(it) },
+                    onMovePinned = { ref, d -> viewModel.movePinned(ref, d) },
+                    driveLabels = drives.map { it.label },
+                    onToggleDrives = {
+                        showDrivesPanel = !showDrivesPanel
+                        showStartMenu = false
+                        showNotifications = false
+                    },
+                    pinDropHover = pinDropHover,
+                    centered = preferences.shellStyle == "windows11",
                     windows = windows,
                     activeWindowId = viewModel.activeWindowId(),
                     totalPages = totalPages,
@@ -875,13 +990,26 @@ fun DesktopShellScreen(
         if (showWorkspaceSwitcher) {
             VisualWorkspaceSwitcherDialog(
                 activeWorkspaceId = preferences.activeWorkspaceId,
-                snapshots = workspaceSnapshots,
+                snapshots = workspaceSnapshots.filter { snap -> workspaces.any { it.id == snap.workspace.id } },
                 onSelectWorkspace = { viewModel.switchWorkspace(it) },
                 onCreateDesktop = {
                     viewModel.createDesktop()
                     showWorkspaceSwitcher = false
                 },
                 onDismiss = { showWorkspaceSwitcher = false }
+            )
+        }
+
+        if (showWallpaperPicker) {
+            WallpaperPickerDialog(
+                currentPreset = preferences.wallpaperPreset,
+                hasCustomPhoto = preferences.customWallpaperUri != null,
+                onPickPreset = { viewModel.setWallpaperPreset(it) },
+                onPickPhoto = {
+                    showWallpaperPicker = false
+                    onRequestPickWallpaper()
+                },
+                onDismiss = { showWallpaperPicker = false }
             )
         }
 
@@ -929,9 +1057,11 @@ private fun DesktopAppTile(
     installedApps: List<InstalledAppInfo>,
     iconSizeDp: Int,
     isFavorite: Boolean,
+    isPinned: Boolean,
     onOpen: () -> Unit,
     onOpenFullScreen: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onTogglePin: () -> Unit,
     onRemove: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -956,7 +1086,25 @@ private fun DesktopAppTile(
                 text = { Text(if (isFavorite) "Remove from Start favourites" else "Add to Start favourites") },
                 onClick = { menuOpen = false; onToggleFavorite() }
             )
+            DropdownMenuItem(
+                text = { Text(if (isPinned) "Unpin from taskbar" else "Pin to taskbar") },
+                onClick = { menuOpen = false; onTogglePin() }
+            )
             DropdownMenuItem(text = { Text("Remove from desktop") }, onClick = { menuOpen = false; onRemove() })
+        }
+    }
+}
+
+@Composable
+private fun DesktopDriveTile(label: String, iconSizeDp: Int, onOpen: () -> Unit, onEject: () -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        DesktopTileFrame(label = label, iconSizeDp = iconSizeDp, onClick = onOpen, onLongClick = { menuOpen = true }) {
+            Icon(Icons.Default.Usb, contentDescription = null, tint = Color(0xFF93C5FD), modifier = Modifier.size((iconSizeDp * 0.75f).dp))
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(text = { Text("Open") }, onClick = { menuOpen = false; onOpen() })
+            DropdownMenuItem(text = { Text("Eject safely") }, onClick = { menuOpen = false; onEject() })
         }
     }
 }

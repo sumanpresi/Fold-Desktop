@@ -33,7 +33,15 @@ data class DesktopPreferences(
     /** "CATEGORY=handler;..." where handler is builtin, ask, or pkg:<package>. */
     val defaultHandlersRaw: String = "",
     /** Open Android apps in Samsung pop-up (freeform) view when launched from FoldDesk. */
-    val androidAppsAsPopup: Boolean = true
+    val androidAppsAsPopup: Boolean = true,
+    /** Taskbar pins as AppRef keys (tools and Android apps). Null = not set yet, use the legacy tool list. */
+    val taskbarPinsCsv: String? = null,
+    /** Free icon positions: "workspaceId|appKey|col|row" entries separated by newlines. */
+    val desktopIconPositionsRaw: String = "",
+    /** Visual style: "folddesk" (design prototype) or "windows11". */
+    val shellStyle: String = "folddesk",
+    /** Built-in desktops the user deleted (built-ins are re-seeded on start, so they are hidden instead). */
+    val hiddenDesktopsCsv: String = ""
 )
 
 class PreferencesStore(private val context: Context) {
@@ -55,6 +63,10 @@ class PreferencesStore(private val context: Context) {
         val FAVORITE_APPS = stringPreferencesKey("favorite_apps")
         val DEFAULT_HANDLERS = stringPreferencesKey("default_handlers")
         val ANDROID_APPS_AS_POPUP = booleanPreferencesKey("android_apps_as_popup")
+        val TASKBAR_PINS = stringPreferencesKey("taskbar_pins")
+        val DESKTOP_ICON_POSITIONS = stringPreferencesKey("desktop_icon_positions")
+        val SHELL_STYLE = stringPreferencesKey("shell_style")
+        val HIDDEN_DESKTOPS = stringPreferencesKey("hidden_desktops")
     }
 
     val preferencesFlow: Flow<DesktopPreferences> = context.dataStore.data.map { prefs ->
@@ -81,7 +93,11 @@ class PreferencesStore(private val context: Context) {
             favoriteAppsCsv = prefs[Keys.FAVORITE_APPS]
                 ?: "FILE_MANAGER,TEXT_EDITOR,DOCUMENT_VIEWER,NOTES",
             defaultHandlersRaw = prefs[Keys.DEFAULT_HANDLERS] ?: "",
-            androidAppsAsPopup = prefs[Keys.ANDROID_APPS_AS_POPUP] ?: true
+            androidAppsAsPopup = prefs[Keys.ANDROID_APPS_AS_POPUP] ?: true,
+            taskbarPinsCsv = prefs[Keys.TASKBAR_PINS],
+            desktopIconPositionsRaw = prefs[Keys.DESKTOP_ICON_POSITIONS] ?: "",
+            shellStyle = prefs[Keys.SHELL_STYLE] ?: "folddesk",
+            hiddenDesktopsCsv = prefs[Keys.HIDDEN_DESKTOPS] ?: ""
         )
     }
 
@@ -160,5 +176,21 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setAndroidAppsAsPopup(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ANDROID_APPS_AS_POPUP] = enabled }
+    }
+
+    suspend fun setTaskbarPinsCsv(csv: String) {
+        context.dataStore.edit { it[Keys.TASKBAR_PINS] = csv }
+    }
+
+    suspend fun setDesktopIconPositionsRaw(raw: String) {
+        context.dataStore.edit { it[Keys.DESKTOP_ICON_POSITIONS] = raw }
+    }
+
+    suspend fun setShellStyle(style: String) {
+        context.dataStore.edit { it[Keys.SHELL_STYLE] = style }
+    }
+
+    suspend fun setHiddenDesktopsCsv(csv: String) {
+        context.dataStore.edit { it[Keys.HIDDEN_DESKTOPS] = csv }
     }
 }

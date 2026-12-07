@@ -38,6 +38,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Grants access to a whole USB drive / SD card, then opens it in the File Manager.
+    private val driveAccessLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
+        if (uri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+            viewModel.openLocationInFileManager(uri.toString(), "External drive")
+        }
+    }
+
+    // Adds another storage location for the File Manager's location menu (does not change the main folder).
+    private val addLocationLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+            viewModel.pushNotification("Added storage location. Pick it from the location menu in File Manager.")
+            viewModel.bumpStorageLocations()
+        }
+    }
+
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -94,7 +118,7 @@ class MainActivity : ComponentActivity() {
                 applyImmersiveMode(prefs.immersiveMode)
             }
 
-            FoldDeskTheme(themeMode = prefs.themeMode) {
+            FoldDeskTheme(themeMode = prefs.themeMode, shellStyle = prefs.shellStyle) {
                 DesktopShellScreen(
                     viewModel = viewModel,
                     onRequestAuthorizeFolder = { folderTreeLauncher.launch(null) },
@@ -115,7 +139,9 @@ class MainActivity : ComponentActivity() {
                         pendingExportContent = content
                         exportDocumentLauncher.launch(suggestedName)
                     },
-                    onRequestPickWallpaper = { wallpaperPickerLauncher.launch(arrayOf("image/*")) }
+                    onRequestPickWallpaper = { wallpaperPickerLauncher.launch(arrayOf("image/*")) },
+                    onRequestDriveAccess = { intent -> runCatching { driveAccessLauncher.launch(intent) } },
+                    onRequestAddLocation = { addLocationLauncher.launch(null) }
                 )
             }
         }

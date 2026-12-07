@@ -3,7 +3,22 @@ package com.folddesk.os.shell
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,62 +46,88 @@ import com.folddesk.os.windowmanager.DesktopWindow
 import com.folddesk.os.windowmanager.WindowRectDp
 import com.folddesk.os.workspace.WorkspacePreviewSnapshot
 
+/**
+ * Desktop switcher: a compact vertical list. Tap a row to switch, the bin to delete (asks once).
+ */
 @Composable
 fun VisualWorkspaceSwitcherDialog(
     activeWorkspaceId: String,
     snapshots: List<WorkspacePreviewSnapshot>,
     onSelectWorkspace: (String) -> Unit,
     onCreateDesktop: () -> Unit = {},
+    onDeleteDesktop: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    var confirmDeleteId by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Desktops") },
+        title = { Text("Desktops", style = MaterialTheme.typography.titleMedium) },
         dismissButton = {
-            TextButton(onClick = onCreateDesktop) { Text("+ New desktop") }
+            TextButton(onClick = onCreateDesktop) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("New desktop")
+            }
         },
         text = {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().height(380.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 items(snapshots, key = { it.workspace.id }) { snap ->
-                    val isActive = snap.workspace.id == activeWorkspaceId
-                    Card(
+                    val id = snap.workspace.id
+                    val isActive = id == activeWorkspaceId
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(
-                                width = if (isActive) 2.dp else 1.dp,
-                                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                shape = RoundedCornerShape(10.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (isActive) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                             )
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = snap.workspace.name + if (isActive) " (Active)" else "",
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (!isActive) {
-                                    TextButton(onClick = {
-                                        onSelectWorkspace(snap.workspace.id)
-                                        onDismiss()
-                                    }) { Text("Switch") }
-                                }
+                            .border(
+                                1.dp,
+                                if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable {
+                                if (!isActive) onSelectWorkspace(id)
+                                onDismiss()
                             }
+                            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.DesktopWindows,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                text = "${snap.windowCount} window(s) • ${snap.workspace.layoutMode}",
+                                snap.workspace.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                if (isActive) "Current desktop • ${snap.windowCount} window(s)" else "${snap.windowCount} window(s)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(Modifier.height(6.dp))
-                            MiniatureWorkspaceCanvas(rects = snap.windows)
+                        }
+                        if (confirmDeleteId == id) {
+                            TextButton(onClick = { confirmDeleteId = null }) { Text("Keep") }
+                            TextButton(onClick = {
+                                confirmDeleteId = null
+                                onDeleteDesktop(id)
+                            }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        } else if (snapshots.size > 1) {
+                            IconButton(onClick = { confirmDeleteId = id }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete ${snap.workspace.name}", modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }

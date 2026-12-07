@@ -9,6 +9,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val DarkColors = darkColorScheme(
@@ -81,11 +82,65 @@ val FoldDeskTypography = Typography(
     labelSmall = ts(11, 14, FontWeight.Medium)
 )
 
+// Windows 11 style: neutral Mica greys, Windows accent blue, 8dp corners.
+private val Win11Dark = darkColorScheme(
+    primary = Color(0xFF4CC2FF),
+    onPrimary = Color(0xFF000000),
+    primaryContainer = Color(0xFF0B3A5A),
+    onPrimaryContainer = Color(0xFFCCEBFF),
+    secondary = Color(0xFF9E9E9E),
+    onSecondary = Color(0xFF000000),
+    background = Color(0xFF202020),
+    onBackground = Color(0xFFFFFFFF),
+    surface = Color(0xFF2B2B2B),
+    onSurface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFF383838),
+    onSurfaceVariant = Color(0xFFC5C5C5),
+    outline = Color(0xFF4A4A4A),
+    tertiary = Color(0xFFFCE100),
+    onTertiary = Color(0xFF000000),
+    tertiaryContainer = Color(0xFF4A4300),
+    onTertiaryContainer = Color(0xFFFFF4A3),
+    secondaryContainer = Color(0xFF383838),
+    onSecondaryContainer = Color(0xFFFFFFFF)
+)
+
+private val Win11Light = lightColorScheme(
+    primary = Color(0xFF005FB8),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFCCE4F7),
+    onPrimaryContainer = Color(0xFF003A70),
+    secondary = Color(0xFF5F5F5F),
+    onSecondary = Color(0xFFFFFFFF),
+    background = Color(0xFFF3F3F3),
+    onBackground = Color(0xFF1A1A1A),
+    surface = Color(0xFFFBFBFB),
+    onSurface = Color(0xFF1A1A1A),
+    surfaceVariant = Color(0xFFEDEDED),
+    onSurfaceVariant = Color(0xFF5C5C5C),
+    outline = Color(0xFFD1D1D1),
+    tertiary = Color(0xFF9D5D00),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFFF4CE),
+    onTertiaryContainer = Color(0xFF4D2E00),
+    secondaryContainer = Color(0xFFEDEDED),
+    onSecondaryContainer = Color(0xFF1A1A1A)
+)
+
+private val Win11Shapes = androidx.compose.material3.Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+)
+
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 @Composable
 fun FoldDeskTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
+    shellStyle: String = "folddesk",
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
@@ -94,7 +149,12 @@ fun FoldDeskTheme(
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = when {
+            shellStyle == "windows11" -> if (darkTheme) Win11Dark else Win11Light
+            darkTheme -> DarkColors
+            else -> LightColors
+        },
+        shapes = if (shellStyle == "windows11") Win11Shapes else androidx.compose.material3.Shapes(),
         typography = FoldDeskTypography,
         content = content
     )

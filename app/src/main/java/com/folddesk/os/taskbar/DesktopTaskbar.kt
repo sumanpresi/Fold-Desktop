@@ -1,6 +1,19 @@
 package com.folddesk.os.taskbar
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.folddesk.os.launcher.AppRef
+import com.folddesk.os.launcher.InstalledAppInfo
+import com.folddesk.os.shell.AppRefIcon
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -113,7 +126,7 @@ fun DesktopTaskbar(
     formFactor: ScreenFormFactor,
     availableWidthDp: Float,
     isTouchMode: Boolean,
-    pinnedApps: List<InternalAppType>,
+    pinnedApps: List<AppRef>,
     windows: List<DesktopWindow>,
     activeWindowId: String?,
     totalPages: Int,
@@ -129,7 +142,15 @@ fun DesktopTaskbar(
     onOpenWorkspaceSwitcher: () -> Unit,
     onToggleNotificationPanel: () -> Unit,
     onPreviousDesktop: () -> Unit = {},
-    onNextDesktop: () -> Unit = {}
+    onNextDesktop: () -> Unit = {},
+    installedApps: List<InstalledAppInfo> = emptyList(),
+    onLaunchPinned: (AppRef) -> Unit = {},
+    onUnpin: (AppRef) -> Unit = {},
+    onMovePinned: (AppRef, Int) -> Unit = { _, _ -> },
+    driveLabels: List<String> = emptyList(),
+    onToggleDrives: () -> Unit = {},
+    pinDropHover: Boolean = false,
+    centered: Boolean = false
 ) {
     val compact = formFactor == ScreenFormFactor.COVER_COMPACT || availableWidthDp < 540f
     val barHeight = if (isTouchMode) 56.dp else 54.dp
@@ -179,7 +200,8 @@ fun DesktopTaskbar(
 
     Surface(
         tonalElevation = 8.dp,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+        color = if (pinDropHover) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+        border = if (pinDropHover) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = Modifier.fillMaxWidth().height(barHeight)
     ) {
         Row(
@@ -187,6 +209,40 @@ fun DesktopTaskbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
         ) {
+            // Bottom-left corner: attached USB drives / SD cards (tap for Open / Eject).
+            if (driveLabels.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                        .semantics { contentDescription = "External storage: ${driveLabels.joinToString()}" }
+                        .clickable(onClick = onToggleDrives)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Default.Usb, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    if (!compact) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (driveLabels.size == 1) driveLabels.first() else "${driveLabels.size} drives",
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 110.dp)
+                        )
+                    }
+                }
+            }
+            if (pinDropHover) {
+                Text(
+                    "Drop to pin to taskbar",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (centered) {
+                Spacer(Modifier.weight(1f))
+            }
             // Start button: filled accent pill, as in the design prototype.
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -219,22 +275,24 @@ fun DesktopTaskbar(
 
             // Pinned apps (unfolded & external displays)
             if (!compact) {
-                pinnedApps.take(5).forEach { app ->
-                    IconButton(onClick = { onQuickLaunch(app) }, modifier = Modifier.size(iconBtnSize)) {
-                        Icon(
-                            imageVector = appIconFor(app),
-                            contentDescription = "Launch ${app.defaultTitle}",
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
+                pinnedApps.take(8).forEachIndexed { index, ref ->
+                    PinnedTaskbarIcon(
+                        ref = ref,
+                        installedApps = installedApps,
+                        size = iconBtnSize,
+                        canMoveLeft = index > 0,
+                        canMoveRight = index < pinnedApps.take(8).size - 1,
+                        onLaunch = { onLaunchPinned(ref) },
+                        onUnpin = { onUnpin(ref) },
+                        onMove = { delta -> onMovePinned(ref, delta) }
+                    )
                 }
                 VerticalDivider(modifier = Modifier.height(28.dp).padding(horizontal = 2.dp))
             }
 
             // Running windows: icon + title chips; scrolls, and groups at 6+ windows.
             Row(
-                modifier = Modifier
-                    .weight(1f)
+                modifier = (if (centered || pinDropHover) Modifier.widthIn(max = (availableWidthDp * 0.4f).dp) else Modifier.weight(1f))
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -265,6 +323,8 @@ fun DesktopTaskbar(
                     }
                 }
             }
+
+            if (centered && !pinDropHover) Spacer(Modifier.weight(1f))
 
             // Desktop switcher: arrows flip between desktops; the pill opens the desktop overview.
             if (!compact) {
@@ -338,4 +398,35 @@ private fun pinnedIconFor(app: InternalAppType) = when (app) {
     InternalAppType.CALCULATOR -> Icons.Default.Calculate
     InternalAppType.DOCUMENT_VIEWER -> Icons.Default.Description
     else -> Icons.Default.Apps
+}
+
+/** A pinned app on the taskbar: tap to open, long-press to unpin or move it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PinnedTaskbarIcon(
+    ref: AppRef,
+    installedApps: List<InstalledAppInfo>,
+    size: androidx.compose.ui.unit.Dp,
+    canMoveLeft: Boolean,
+    canMoveRight: Boolean,
+    onLaunch: () -> Unit,
+    onUnpin: () -> Unit,
+    onMove: (Int) -> Unit
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(8.dp))
+            .combinedClickable(onClick = onLaunch, onLongClick = { menu = true }, onLongClickLabel = "Taskbar options")
+    ) {
+        AppRefIcon(ref, installedApps, 18.dp)
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; onLaunch() })
+            if (canMoveLeft) DropdownMenuItem(text = { Text("Move left") }, onClick = { menu = false; onMove(-1) })
+            if (canMoveRight) DropdownMenuItem(text = { Text("Move right") }, onClick = { menu = false; onMove(1) })
+            DropdownMenuItem(text = { Text("Unpin from taskbar") }, onClick = { menu = false; onUnpin() })
+        }
+    }
 }

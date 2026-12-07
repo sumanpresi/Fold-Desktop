@@ -1,0 +1,110 @@
+package com.folddesk.os.shell
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/** Built-in wallpapers (key to label). */
+val WallpaperPresets: List<Pair<String, String>> = listOf(
+    "deep_slate" to "Deep Slate",
+    "ocean_blue" to "Ocean",
+    "forest_dusk" to "Forest",
+    "win11_bloom" to "Bloom (Windows 11)",
+    "sunset_glow" to "Sunset",
+    "aurora" to "Aurora",
+    "graphite" to "Graphite",
+    "light_mist" to "Light Mist"
+)
+
+fun wallpaperBrushFor(preset: String): Brush = when (preset) {
+    "ocean_blue" -> Brush.linearGradient(listOf(Color(0xFF0C2D48), Color(0xFF145DA0), Color(0xFF0F172A)))
+    "forest_dusk" -> Brush.linearGradient(listOf(Color(0xFF0B2B26), Color(0xFF1E4D3B), Color(0xFF0F1F1C)))
+    "win11_bloom" -> Brush.radialGradient(listOf(Color(0xFF4CC2FF), Color(0xFF0067C0), Color(0xFF0A1F44), Color(0xFF071230)))
+    "sunset_glow" -> Brush.linearGradient(listOf(Color(0xFF2B1055), Color(0xFF7A2E73), Color(0xFFD7656B), Color(0xFFF0A868)))
+    "aurora" -> Brush.linearGradient(listOf(Color(0xFF041C32), Color(0xFF04293A), Color(0xFF0F766E), Color(0xFF6EE7B7)))
+    "graphite" -> Brush.linearGradient(listOf(Color(0xFF111111), Color(0xFF2A2A2A), Color(0xFF1B1B1B)))
+    "light_mist" -> Brush.linearGradient(listOf(Color(0xFFE0EAFC), Color(0xFFCFDEF3), Color(0xFFB8C6DB)))
+    else -> Brush.linearGradient(listOf(Color(0xFF0F172A), Color(0xFF1E3A5F), Color(0xFF132238)))
+}
+
+@Composable
+fun WallpaperPickerDialog(
+    currentPreset: String,
+    hasCustomPhoto: Boolean,
+    onPickPreset: (String) -> Unit,
+    onPickPhoto: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Wallpaper", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                WallpaperPresets.chunked(4).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        row.forEach { (key, label) ->
+                            val selected = !hasCustomPhoto && key == currentPreset
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.weight(1f).clickable { onPickPreset(key) }
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(54.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(wallpaperBrushFor(key))
+                                        .border(
+                                            if (selected) 2.dp else 1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.2f),
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                ) {
+                                    if (selected) Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.White)
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                OutlinedButton(onClick = onPickPhoto, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (hasCustomPhoto) "Choose another photo" else "Choose a photo from your gallery")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+    )
+}

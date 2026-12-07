@@ -5,6 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -111,6 +115,7 @@ object StartMenuPolicy {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StartMenuOverlay(
     deskWidthDp: Float,
@@ -120,6 +125,8 @@ fun StartMenuOverlay(
     onLaunchApp: (AppRef) -> Unit,
     onToggleFavorite: (AppRef) -> Unit,
     onAddToDesktop: (AppRef) -> Unit,
+    pinnedApps: List<AppRef> = emptyList(),
+    onTogglePin: (AppRef) -> Unit = {},
     notes: List<NoteEntity>,
     documents: List<EditorDocumentEntity>,
     installedApps: List<InstalledAppInfo>,
@@ -215,19 +222,39 @@ fun StartMenuOverlay(
             if (query.isBlank()) {
                 if (favoriteApps.isNotEmpty()) {
                     // Favourites: built-in tools and Android apps. Android apps open in pop-up view.
-                    Text("Favourites", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Favourites", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Tap ☆ next to any app below to add it here • long-press to remove",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     favoriteApps.take(12).chunked(4).forEach { row ->
                         Row(modifier = Modifier.fillMaxWidth()) {
                             row.forEach { ref ->
+                                var favMenu by remember { mutableStateOf(false) }
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable { onLaunchApp(ref) }
+                                        .combinedClickable(onClick = { onLaunchApp(ref) }, onLongClick = { favMenu = true })
                                         .padding(vertical = 6.dp)
                                 ) {
+                                    AppActionsMenu(
+                                        expanded = favMenu,
+                                        onDismiss = { favMenu = false },
+                                        isFavorite = true,
+                                        isPinned = pinnedApps.any { it.key == ref.key },
+                                        onToggleFavorite = { onToggleFavorite(ref) },
+                                        onTogglePin = { onTogglePin(ref) },
+                                        onAddToDesktop = { onAddToDesktop(ref) }
+                                    )
                                     AppRefIcon(ref, installedApps, 28.dp)
                                     Spacer(Modifier.height(4.dp))
                                     Text(
@@ -291,6 +318,9 @@ fun StartMenuOverlay(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             pair.forEach { tool ->
+                                val toolRef = AppRef.Tool(tool)
+                                val isFav = favoriteApps.any { it.key == toolRef.key }
+                                var toolMenu by remember { mutableStateOf(false) }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
@@ -299,9 +329,9 @@ fun StartMenuOverlay(
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                                         .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                                        .clickable { onOpenTool(tool) }
+                                        .combinedClickable(onClick = { onOpenTool(tool) }, onLongClick = { toolMenu = true })
                                         .heightIn(min = 34.dp)
-                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                        .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp)
                                 ) {
                                     Icon(iconProvider(tool), contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(Modifier.width(8.dp))
@@ -312,6 +342,23 @@ fun StartMenuOverlay(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(onClick = { onToggleFavorite(toolRef) }, modifier = Modifier.size(30.dp)) {
+                                        Icon(
+                                            imageVector = if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
+                                            contentDescription = if (isFav) "Remove ${tool.defaultTitle} from favourites" else "Add ${tool.defaultTitle} to favourites",
+                                            tint = if (isFav) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    AppActionsMenu(
+                                        expanded = toolMenu,
+                                        onDismiss = { toolMenu = false },
+                                        isFavorite = isFav,
+                                        isPinned = pinnedApps.any { it.key == toolRef.key },
+                                        onToggleFavorite = { onToggleFavorite(toolRef) },
+                                        onTogglePin = { onTogglePin(toolRef) },
+                                        onAddToDesktop = { onAddToDesktop(toolRef) }
                                     )
                                 }
                             }
@@ -336,7 +383,9 @@ fun StartMenuOverlay(
                             isFavorite = favoriteApps.any { it.key == ref.key },
                             onOpen = { onOpenTool(tool) },
                             onToggleFavorite = { onToggleFavorite(ref) },
-                            onAddToDesktop = { onAddToDesktop(ref) }
+                            onAddToDesktop = { onAddToDesktop(ref) },
+                            isPinned = pinnedApps.any { it.key == ref.key },
+                            onTogglePin = { onTogglePin(ref) }
                         )
                     }
                 }
@@ -413,6 +462,31 @@ fun StartMenuOverlay(
                     }
                 }
 
+                if (query.isBlank() && installedApps.isNotEmpty()) {
+                    item {
+                        Text(
+                            "All Apps (${installedApps.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(installedApps, key = { "all_${it.packageName}" }) { app ->
+                        val ref = AppRef.Android(app.packageName)
+                        AppResultRow(
+                            ref = ref,
+                            label = app.label,
+                            installedApps = installedApps,
+                            isFavorite = favoriteApps.any { it.key == ref.key },
+                            onOpen = { onLaunchApp(ref) },
+                            onToggleFavorite = { onToggleFavorite(ref) },
+                            onAddToDesktop = { onAddToDesktop(ref) },
+                            isPinned = pinnedApps.any { it.key == ref.key },
+                            onTogglePin = { onTogglePin(ref) }
+                        )
+                    }
+                }
+
                 if (query.isNotBlank() && results.installedApps.isNotEmpty()) {
                     item {
                         Text(
@@ -431,7 +505,9 @@ fun StartMenuOverlay(
                             isFavorite = favoriteApps.any { it.key == ref.key },
                             onOpen = { onLaunchApp(ref) },
                             onToggleFavorite = { onToggleFavorite(ref) },
-                            onAddToDesktop = { onAddToDesktop(ref) }
+                            onAddToDesktop = { onAddToDesktop(ref) },
+                            isPinned = pinnedApps.any { it.key == ref.key },
+                            onTogglePin = { onTogglePin(ref) }
                         )
                     }
                 }
@@ -454,7 +530,9 @@ private fun AppResultRow(
     isFavorite: Boolean,
     onOpen: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onAddToDesktop: () -> Unit
+    onAddToDesktop: () -> Unit,
+    isPinned: Boolean = false,
+    onTogglePin: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -475,8 +553,43 @@ private fun AppResultRow(
                 modifier = Modifier.size(18.dp)
             )
         }
+        IconButton(onClick = onTogglePin, modifier = Modifier.size(36.dp)) {
+            Icon(
+                if (isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                contentDescription = if (isPinned) "Unpin $label from taskbar" else "Pin $label to taskbar",
+                tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(17.dp)
+            )
+        }
         IconButton(onClick = onAddToDesktop, modifier = Modifier.size(36.dp)) {
             Icon(Icons.Default.AddToHomeScreen, contentDescription = "Add $label to desktop", modifier = Modifier.size(18.dp))
         }
+    }
+}
+
+/** Long-press options for an app in Start. */
+@Composable
+private fun AppActionsMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    isFavorite: Boolean,
+    isPinned: Boolean,
+    onToggleFavorite: () -> Unit,
+    onTogglePin: () -> Unit,
+    onAddToDesktop: () -> Unit
+) {
+    androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        androidx.compose.material3.DropdownMenuItem(
+            text = { Text(if (isFavorite) "Remove from favourites" else "Add to favourites") },
+            onClick = { onDismiss(); onToggleFavorite() }
+        )
+        androidx.compose.material3.DropdownMenuItem(
+            text = { Text(if (isPinned) "Unpin from taskbar" else "Pin to taskbar") },
+            onClick = { onDismiss(); onTogglePin() }
+        )
+        androidx.compose.material3.DropdownMenuItem(
+            text = { Text("Add to desktop") },
+            onClick = { onDismiss(); onAddToDesktop() }
+        )
     }
 }

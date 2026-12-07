@@ -48,6 +48,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import com.folddesk.os.androidintegration.ExternalDrive
+import com.folddesk.os.androidintegration.ExternalDrives
+import com.folddesk.os.androidintegration.StorageLocation
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -68,6 +71,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     val fileRepository = SafFileRepository(application)
     val appLauncherRepository = AppLauncherRepository(application)
     val webAppRepository = WebAppRepository(database.customWebAppDao())
+    val externalDrives = ExternalDrives(application)
     val workspaceManager = WorkspaceManager(database.workspaceDao(), database.savedWindowDao())
     val editorSaveCoordinator = EditorSaveCoordinator(database.editorDocumentDao())
 
@@ -77,7 +81,14 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     val preferences: StateFlow<DesktopPreferences> = preferencesStore.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, DesktopPreferences())
 
-    val workspaces: StateFlow<List<WorkspaceEntity>> = workspaceManager.observeWorkspaces()
+    // Deleted built-in desktops stay hidden (built-ins are re-seeded on every start).
+    val workspaces: StateFlow<List<WorkspaceEntity>> = kotlinx.coroutines.flow.combine(
+        workspaceManager.observeWorkspaces(),
+        preferencesStore.preferencesFlow
+    ) { list, prefs ->
+        val hidden = prefs.hiddenDesktopsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        list.filter { it.id !in hidden }
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val allNotes: StateFlow<List<NoteEntity>> = database.noteDao().observeAll()
@@ -764,6 +775,134 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
 
     fun clearNotifications() {
         _notifications.value = emptyList()
+    }
+
+    // ---------- Delete desktops ----------
+
+    fun deleteDesktop(workspaceId: String) {
+        val list = workspaces.value
+        if (list.size <= 1) {
+            pushNotification("You need at least one desktop.")
+            return
+        }
+        val target = list.find { it.id == workspaceId } ?: return
+        viewModelScope.launch {
+            if (activeWorkspaceId == workspaceId) {
+                val other = list.first { it.id != workspaceId }
+                switchWorkspace(other.id)
+            }
+            if (target.isBuiltIn) {
+                val prefs = preferencesStore.preferencesFlow.first()
+                val hidden = (prefs.hiddenDesktopsCsv.split(",").filter { it.isNotBlank() } + workspaceId).distinct()
+                preferencesStore.setHiddenDesktopsCsv(hidden.joinToString(","))
+            } else {
+                workspaceManager.deleteCustomWorkspace(workspaceId)
+            }
+            refreshWorkspaceSnapshots()
+            pushNotification("Deleted desktop '${target.name}'.")
+        }
+    }
+
+    // ---------- Taskbar pins (tools and Android apps) ----------
+
+    fun taskbarPins(prefs: DesktopPreferences): List<AppRef> =
+        prefs.taskbarPinsCsv?.let { AppRef.parseCsv(it) }
+            ?: parsePinnedApps(prefs.pinnedTaskbarAppsCsv).map { AppRef.Tool(it) }
+
+    fun pinToTaskbar(ref: AppRef, atIndex: Int? = null) {
+        val current = taskbarPins(preferences.value).filterNot { it.key == ref.key }.toMutableList()
+        current.add((atIndex ?: current.size).coerceIn(0, current.size), ref)
+        viewModelScope.launch {
+            preferencesStore.setTaskbarPinsCsv(AppRef.toCsv(current))
+            pushNotification("Pinned ${labelFor(ref)} to the taskbar.")
+        }
+    }
+
+    fun unpinFromTaskbar(ref: AppRef) {
+        val next = taskbarPins(preferences.value).filterNot { it.key == ref.key }
+        viewModelScope.launch { preferencesStore.setTaskbarPinsCsv(AppRef.toCsv(next)) }
+    }
+
+    fun movePinned(ref: AppRef, delta: Int) {
+        val list = taskbarPins(preferences.value).toMutableList()
+        val i = list.indexOfFirst { it.key == ref.key }
+        if (i < 0) return
+        val j = (i + delta).coerceIn(0, list.size - 1)
+        if (i == j) return
+        list.add(j, list.removeAt(i))
+        viewModelScope.launch { preferencesStore.setTaskbarPinsCsv(AppRef.toCsv(list)) }
+    }
+
+    // ---------- Free icon positions on each desktop ----------
+
+    /** Saved grid cells (col to row) for this desktop's icons, keyed by app key. */
+    fun iconPositions(raw: String, workspaceId: String): Map<String, Pair<Int, Int>> =
+        raw.lineSequence().mapNotNull { line ->
+            val parts = line.split("|")
+            if (parts.size != 4 || parts[0] != workspaceId) return@mapNotNull null
+            val c = parts[2].toIntOrNull() ?: return@mapNotNull null
+            val r = parts[3].toIntOrNull() ?: return@mapNotNull null
+            parts[1] to (c to r)
+        }.toMap()
+
+    fun saveIconPositions(positions: Map<String, Pair<Int, Int>>) {
+        val wsId = activeWorkspaceId
+        viewModelScope.launch {
+            val raw = preferencesStore.preferencesFlow.first().desktopIconPositionsRaw
+            val others = raw.lineSequence().filter { it.isNotBlank() && !it.startsWith("$wsId|") }.toList()
+            val mine = positions.map { (k, v) -> "$wsId|$k|${v.first}|${v.second}" }
+            preferencesStore.setDesktopIconPositionsRaw((others + mine).joinToString("\n"))
+        }
+    }
+
+    fun setShellStyle(style: String) = viewModelScope.launch {
+        preferencesStore.setShellStyle(style)
+        // Match the wallpaper to the style unless the user picked their own photo.
+        val prefs = preferencesStore.preferencesFlow.first()
+        if (prefs.customWallpaperUri == null) {
+            if (style == "windows11" && prefs.wallpaperPreset == "deep_slate") preferencesStore.setWallpaperPreset("win11_bloom")
+            if (style != "windows11" && prefs.wallpaperPreset == "win11_bloom") preferencesStore.setWallpaperPreset("deep_slate")
+        }
+        pushNotification(if (style == "windows11") "Windows 11 style on." else "FoldDesk style on.")
+    }
+
+    // ---------- External drives ----------
+
+    private val _drives = MutableStateFlow<List<ExternalDrive>>(emptyList())
+    val drives: StateFlow<List<ExternalDrive>> = _drives.asStateFlow()
+
+    fun refreshDrives() {
+        val now = externalDrives.attachedDrives()
+        val before = _drives.value.map { it.id }.toSet()
+        now.filter { it.id !in before }.forEach { pushNotification("${it.label} attached.") }
+        _drives.value.filter { d -> now.none { it.id == d.id } }.forEach { pushNotification("${it.label} removed.") }
+        _drives.value = now
+    }
+
+    fun storageLocations(): List<StorageLocation> = externalDrives.grantedLocations()
+
+    private val _storageLocationsVersion = MutableStateFlow(0)
+    val storageLocationsVersion: StateFlow<Int> = _storageLocationsVersion.asStateFlow()
+    fun bumpStorageLocations() { _storageLocationsVersion.value += 1 }
+
+    /** Opens the drive in the File Manager, or returns the access request to show first. */
+    fun openDrive(drive: ExternalDrive): android.content.Intent? {
+        val tree = externalDrives.grantedTreeFor(drive) ?: return externalDrives.accessIntent(drive)
+        openLocationInFileManager(tree, drive.label)
+        return null
+    }
+
+    fun openLocationInFileManager(treeUri: String, label: String) {
+        bumpStorageLocations()
+        openWindow(InternalAppType.FILE_MANAGER, customTitle = label, payload = WindowPayload(leftRootUri = treeUri))
+    }
+
+    fun ejectDrive(drive: ExternalDrive) {
+        val opened = externalDrives.openEjectScreen()
+        pushNotification(
+            if (opened) "Android only lets the system eject drives. In Storage, tap ${drive.label} and choose Unmount (or Eject), then remove it."
+            else "Could not open Android storage settings. Unmount ${drive.label} from Settings > Storage."
+        )
     }
 
     private fun persistCurrentWorkspace() {

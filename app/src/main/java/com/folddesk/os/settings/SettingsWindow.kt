@@ -66,7 +66,8 @@ fun SettingsWindow(
     onDeleteWorkspace: (String) -> Unit,
     onStatusMessage: (String) -> Unit,
     onOpenDefaultApps: () -> Unit = {},
-    onOpenAddApps: () -> Unit = {}
+    onOpenAddApps: () -> Unit = {},
+    onSetShellStyle: (String) -> Unit = {}
 ) {
     var newProfileName by remember { mutableStateOf("") }
     var newProfileDesc by remember { mutableStateOf("") }
@@ -122,6 +123,17 @@ fun SettingsWindow(
         HorizontalDivider()
 
         Text("Desktop Appearance & Shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Style", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("folddesk" to "FoldDesk", "windows11" to "Windows 11").forEach { (key, label) ->
+                FilterChip(
+                    selected = preferences.shellStyle == key,
+                    onClick = { onSetShellStyle(key) },
+                    label = { Text(label) }
+                )
+            }
+        }
+        Text("Colour mode", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { mode ->
                 FilterChip(
@@ -134,7 +146,7 @@ fun SettingsWindow(
 
         Text("Wallpaper", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("deep_slate" to "Deep Slate", "ocean_blue" to "Ocean", "forest_dusk" to "Forest").forEach { (key, label) ->
+            com.folddesk.os.shell.WallpaperPresets.forEach { (key, label) ->
                 FilterChip(
                     selected = preferences.customWallpaperUri == null && preferences.wallpaperPreset == key,
                     onClick = { onSetWallpaperPreset(key) },

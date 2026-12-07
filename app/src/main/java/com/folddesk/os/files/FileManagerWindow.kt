@@ -44,6 +44,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.key
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Usb
+import com.folddesk.os.androidintegration.StorageLocation
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,7 +88,9 @@ fun FileManagerWindow(
     onRequestAuthorizeFolder: () -> Unit,
     onOpenInViewer: (Uri, String, String) -> Unit,
     onOpenInEditor: (Uri, String) -> Unit,
-    onStatusMessage: (String) -> Unit
+    onStatusMessage: (String) -> Unit,
+    storageLocations: List<StorageLocation> = emptyList(),
+    onRequestAddLocation: () -> Unit = {}
 ) {
     var dualPane by remember { mutableStateOf(payload.dualPane) }
     var transferBuffer by remember { mutableStateOf<FileTransferBuffer?>(null) }
@@ -89,8 +99,16 @@ fun FileManagerWindow(
     var transferCopiedBytes by remember { mutableLongStateOf(0L) }
     var transferTotalBytes by remember { mutableLongStateOf(0L) }
 
-    val hasValidPermission = remember(authorizedTreeUri) {
-        fileRepository.hasPersistedTreePermission(authorizedTreeUri)
+    // Each pane can show a different location (main folder, USB drive, SD card, other granted folders),
+    // so files can be copied or moved between them with the progress bar below.
+    val leftRoot = payload.leftRootUri ?: authorizedTreeUri
+    val rightRoot = payload.rightRootUri ?: authorizedTreeUri
+    val hasValidPermission = remember(leftRoot) {
+        fileRepository.hasPersistedTreePermission(leftRoot)
+    }
+    val locationOptions = remember(storageLocations, authorizedTreeUri) {
+        val main = authorizedTreeUri?.let { listOf(StorageLocation(it, "Main folder", false)) } ?: emptyList()
+        (main + storageLocations.filter { it.uri != authorizedTreeUri }).distinctBy { it.uri }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(8.dp)) {
@@ -147,8 +165,10 @@ fun FileManagerWindow(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val pct = if (transferTotalBytes > 0L) " • ${(transferCopiedBytes * 100 / transferTotalBytes).coerceIn(0, 100)}%" else ""
                             Text(
-                                text = "$transferLabel (${formatBytes(transferCopiedBytes)})",
+                                text = "$transferLabel (${formatBytes(transferCopiedBytes)}" +
+                                    (if (transferTotalBytes > 0L) " of ${formatBytes(transferTotalBytes)}" else "") + ")$pct",
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.weight(1f)
                             )
@@ -175,7 +195,7 @@ fun FileManagerWindow(
 
             Spacer(Modifier.height(6.dp))
 
-            if (authorizedTreeUri == null || !hasValidPermission) {
+            if (leftRoot == null || !hasValidPermission) {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(16.dp),
                     verticalArrangement = Arrangement.Center,
@@ -196,8 +216,17 @@ fun FileManagerWindow(
                     )
                 }
             } else {
-                val rootUri = remember(authorizedTreeUri) { Uri.parse(authorizedTreeUri) }
+                val rootUri = remember(leftRoot) { Uri.parse(leftRoot) }
+                val rightRootUri = remember(rightRoot, leftRoot) { Uri.parse(rightRoot ?: leftRoot) }
                 Row(modifier = Modifier.fillMaxSize()) {
+                  Column(Modifier.weight(1f).fillMaxHeight()) {
+                    LocationPicker(
+                        current = leftRoot,
+                        options = locationOptions,
+                        onSelect = { uri -> onPayloadChange { it.copy(leftRootUri = uri, leftPanePath = emptyList()) } },
+                        onAdd = onRequestAddLocation
+                    )
+                    key(rootUri) {
                     FilePane(
                         rootUri = rootUri,
                         initialRelativeSegments = payload.leftPanePath,
@@ -223,12 +252,22 @@ fun FileManagerWindow(
                         onOpenInViewer = onOpenInViewer,
                         onOpenInEditor = onOpenInEditor,
                         onStatusMessage = onStatusMessage,
-                        modifier = Modifier.weight(1f).fillMaxHeight()
+                        modifier = Modifier.weight(1f).fillMaxWidth()
                     )
+                    }
+                  }
                     if (effectiveDualPane) {
                         VerticalDivider(modifier = Modifier.padding(horizontal = 6.dp))
+                      Column(Modifier.weight(1f).fillMaxHeight()) {
+                        LocationPicker(
+                            current = rightRoot,
+                            options = locationOptions,
+                            onSelect = { uri -> onPayloadChange { it.copy(rightRootUri = uri, rightPanePath = emptyList()) } },
+                            onAdd = onRequestAddLocation
+                        )
+                        key(rightRootUri) {
                         FilePane(
-                            rootUri = rootUri,
+                            rootUri = rightRootUri,
                             initialRelativeSegments = payload.rightPanePath,
                             initialSearch = "",
                             fileRepository = fileRepository,
@@ -252,8 +291,10 @@ fun FileManagerWindow(
                             onOpenInViewer = onOpenInViewer,
                             onOpenInEditor = onOpenInEditor,
                             onStatusMessage = onStatusMessage,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
+                            modifier = Modifier.weight(1f).fillMaxWidth()
                         )
+                        }
+                      }
                     }
                 }
             }
@@ -581,4 +622,42 @@ private fun formatBytes(bytes: Long): String {
     if (kb < 1024.0) return String.format("%.1f KB", kb)
     val mb = kb / 1024.0
     return String.format("%.1f MB", mb)
+}
+
+/** Location menu above a pane: main folder, attached drives and other granted folders. */
+@Composable
+private fun LocationPicker(
+    current: String?,
+    options: List<StorageLocation>,
+    onSelect: (String) -> Unit,
+    onAdd: () -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    val label = options.firstOrNull { it.uri == current }?.label ?: "Main folder"
+    Box {
+        TextButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+            Icon(
+                if (options.firstOrNull { it.uri == current }?.isExternalDrive == true) Icons.Default.Usb else Icons.Default.Folder,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Default.ArrowDropDown, contentDescription = "Change location", modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { loc ->
+                DropdownMenuItem(
+                    text = { Text(loc.label) },
+                    leadingIcon = { Icon(if (loc.isExternalDrive) Icons.Default.Usb else Icons.Default.Folder, contentDescription = null) },
+                    onClick = { open = false; onSelect(loc.uri) }
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Add a folder or drive…") },
+                leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                onClick = { open = false; onAdd() }
+            )
+        }
+    }
 }

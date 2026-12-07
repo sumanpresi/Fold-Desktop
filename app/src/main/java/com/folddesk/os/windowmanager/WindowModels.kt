@@ -72,6 +72,9 @@ data class WindowPayload(
     val dualPane: Boolean = false,
     val leftPanePath: List<String> = emptyList(),
     val rightPanePath: List<String> = emptyList(),
+    /** Per-pane storage location (SAF tree URI). Null = the main authorized folder. */
+    val leftRootUri: String? = null,
+    val rightRootUri: String? = null,
     val fileSearchQuery: String = "",
     val pdfPageIndex: Int = 0,
     val viewerZoom: Float = 1f,
