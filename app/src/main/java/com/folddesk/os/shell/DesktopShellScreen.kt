@@ -915,4 +915,4 @@ private fun readBatteryInfo(context: Context): Pair<Int, Boolean> {
  * reached the old fixed overlay values (8500-9999) and covered the Start menu and notification panel.
  * Keep overlays far above any realistic window z-index.
  */
-private const val OVERLAY_Z = 1_000_000_000f
+private const val OVERLAY_Z = 1_000_000f
