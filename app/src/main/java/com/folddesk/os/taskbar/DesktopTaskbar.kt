@@ -30,6 +30,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.draw.clip
+import com.folddesk.os.ui.theme.FoldDeskSuccess
+import com.folddesk.os.ui.theme.appIconFor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -121,36 +132,74 @@ fun DesktopTaskbar(
     val iconBtnSize = if (isTouchMode) 48.dp else 36.dp
     val shouldGroup = TaskbarLayoutPolicy.shouldGroupWindows(windows.size, availableWidthDp)
 
+    val chipVPad = if (isTouchMode) 10.dp else 6.dp
+
+    @Composable
+    fun WindowChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, active: Boolean, dimmed: Boolean, onClick: () -> Unit) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = when {
+                active -> MaterialTheme.colorScheme.primaryContainer
+                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (dimmed) 0.35f else 0.7f)
+            },
+            border = BorderStroke(
+                1.dp,
+                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+            ),
+            modifier = Modifier.clickable(onClick = onClick)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = chipVPad),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (dimmed) 0.6f else 1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = label,
+                    color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (dimmed) 0.6f else 1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
     Surface(
         tonalElevation = 8.dp,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
         modifier = Modifier.fillMaxWidth().height(barHeight)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = if (compact) 4.dp else 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = if (compact) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
         ) {
-            // Start Button
+            // Start button: filled accent pill, as in the design prototype.
             Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .semantics { contentDescription = "Start Menu" }
                     .clickable(onClick = onToggleStartMenu)
             ) {
                 Row(
-                    modifier = Modifier.padding(
-                        horizontal = if (compact) 12.dp else 12.dp,
-                        vertical = if (isTouchMode) 12.dp else 8.dp
-                    ),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = if (isTouchMode) 12.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = "Start Menu",
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp)
+                        imageVector = Icons.Default.GridView,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp)
                     )
                     if (!compact) {
                         Spacer(Modifier.width(6.dp))
@@ -158,57 +207,44 @@ fun DesktopTaskbar(
                             text = "Start",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onPrimary
                         )
                     }
                 }
             }
 
-            // User-Customizable Pinned Apps (unfolded & external displays)
+            // Pinned apps (unfolded & external displays)
             if (!compact) {
                 pinnedApps.take(5).forEach { app ->
                     IconButton(onClick = { onQuickLaunch(app) }, modifier = Modifier.size(iconBtnSize)) {
                         Icon(
-                            imageVector = pinnedIconFor(app),
+                            imageVector = appIconFor(app),
                             contentDescription = "Launch ${app.defaultTitle}",
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
+                VerticalDivider(modifier = Modifier.height(28.dp).padding(horizontal = 2.dp))
             }
 
-            // Running Window Strip (scrolls smoothly + groups cleanly at 6+ windows)
+            // Running windows: icon + title chips; scrolls, and groups at 6+ windows.
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (shouldGroup) {
-                    val groups = TaskbarLayoutPolicy.groupByApplication(windows, activeWindowId)
-                    groups.forEach { grp ->
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = when {
-                                grp.hasActive -> MaterialTheme.colorScheme.primary
-                                grp.allHidden -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                            },
-                            modifier = Modifier.clickable {
-                                val next = grp.windows.firstOrNull { it.isMinimized } ?: grp.windows.first()
-                                onClickWindowTab(next)
-                            }
+                    TaskbarLayoutPolicy.groupByApplication(windows, activeWindowId).forEach { grp ->
+                        WindowChip(
+                            label = grp.label,
+                            icon = appIconFor(grp.appType),
+                            active = grp.hasActive,
+                            dimmed = grp.allHidden
                         ) {
-                            Text(
-                                text = grp.label,
-                                color = if (grp.hasActive) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isTouchMode) 12.dp else 8.dp)
-                            )
+                            val next = grp.windows.firstOrNull { it.isMinimized } ?: grp.windows.first()
+                            onClickWindowTab(next)
                         }
                     }
                 } else {
@@ -216,70 +252,70 @@ fun DesktopTaskbar(
                         val isFocused = win.id == activeWindowId && win.lifecycleState == WindowLifecycleState.ACTIVE
                         val isHiddenState = win.lifecycleState == WindowLifecycleState.MINIMIZED ||
                             win.lifecycleState == WindowLifecycleState.SUSPENDED
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = when {
-                                isFocused -> MaterialTheme.colorScheme.primary
-                                isHiddenState -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                            },
-                            modifier = Modifier.clickable { onClickWindowTab(win) }
-                        ) {
-                            Text(
-                                text = TaskbarLayoutPolicy.formatWindowTabLabel(win, totalPages),
-                                color = if (isFocused) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isTouchMode) 12.dp else 8.dp)
-                            )
-                        }
+                        WindowChip(
+                            label = TaskbarLayoutPolicy.formatWindowTabLabel(win, totalPages),
+                            icon = appIconFor(win.appType),
+                            active = isFocused,
+                            dimmed = isHiddenState
+                        ) { onClickWindowTab(win) }
                     }
                 }
             }
 
-            // Clickable Workspace Switcher Pill (unfolded & external)
+            // Workspace pill
             if (!compact) {
                 Text(
                     text = workspaceName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                        .widthIn(max = 180.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(50))
                         .clickable(onClick = onOpenWorkspaceSwitcher)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
 
-            // System Tray: Battery + Clock/Date + Notifications
+            // System tray: battery, two-line clock, notifications with badge
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
                     .semantics { contentDescription = "Notifications ($notificationCount), battery $batteryPct percent, time $timeLabel" }
                     .clickable(onClick = onToggleNotificationPanel)
-                    .padding(horizontal = 4.dp, vertical = if (isTouchMode) 10.dp else 6.dp)
+                    .padding(horizontal = 6.dp, vertical = if (isTouchMode) 8.dp else 4.dp)
             ) {
-                Icon(
-                    imageVector = if (isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryFull,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text("$batteryPct%", style = MaterialTheme.typography.labelSmall)
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    text = if (compact) timeLabel else "$timeLabel  $dateLabel",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium
-                )
-                Icon(
-                    imageVector = Icons.Default.Notifications,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
+                if (!compact) {
+                    Icon(
+                        imageVector = if (isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryFull,
+                        contentDescription = null,
+                        tint = FoldDeskSuccess,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text("$batteryPct%", style = MaterialTheme.typography.labelMedium, color = FoldDeskSuccess)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(timeLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    if (!compact) {
+                        Text(dateLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                BadgedBox(
+                    badge = {
+                        if (notificationCount > 0) {
+                            Badge(containerColor = MaterialTheme.colorScheme.primary) {
+                                Text(if (notificationCount > 9) "9+" else "$notificationCount")
+                            }
+                        }
+                    }
+                ) {
+                    Icon(Icons.Default.Notifications, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
             }
         }
     }

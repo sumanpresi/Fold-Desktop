@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.combinedClickable
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +40,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Calculate
@@ -81,6 +84,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -123,6 +127,7 @@ import com.folddesk.os.launcher.AppLauncherWindow
 import com.folddesk.os.settings.SettingsWindow
 import com.folddesk.os.taskbar.DesktopTaskbar
 import com.folddesk.os.ui.theme.ThemeMode
+import com.folddesk.os.ui.theme.appIconFor
 import com.folddesk.os.viewer.DocumentViewerWindow
 import com.folddesk.os.webapps.WebAppManagerWindow
 import com.folddesk.os.windowmanager.DesktopWindowFrame
@@ -299,6 +304,13 @@ fun DesktopShellScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ViewInAr,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = if (compactScreen) "FoldDesk" else "FoldDesk OS",
                         style = MaterialTheme.typography.titleSmall,
@@ -441,19 +453,27 @@ fun DesktopShellScreen(
                     (layoutMode == WindowLayoutMode.SIDE_BY_SIDE || layoutMode == WindowLayoutMode.FOUR_GRID)
 
                 if (preferences.showDesktopIcons && !hideShortcutsForTiling) {
-                    val tileMin = if (preferences.compactShortcutGrid) 72.dp else 88.dp
+                    // Two-column icon grid like the design prototype: the workspace's own shortcuts first,
+                    // then the remaining built-in tools, so every tool is one tap away from the desktop.
+                    val gridShortcuts = remember(desktopShortcuts) {
+                        desktopShortcuts + InternalAppType.entries.filter {
+                            it != InternalAppType.CUSTOM_WEB_APP && it !in desktopShortcuts
+                        }
+                    }
+                    val tileW = if (preferences.compactShortcutGrid) 76.dp else 84.dp
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = tileMin),
+                        columns = GridCells.Fixed(2),
                         modifier = Modifier
-                            .width(if (deskW >= 600f) 280.dp else 180.dp)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (preferences.compactShortcutGrid) 6.dp else 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(if (preferences.compactShortcutGrid) 6.dp else 10.dp)
+                            .width(tileW * 2 + 24.dp)
+                            .fillMaxHeight()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (preferences.compactShortcutGrid) 4.dp else 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        items(desktopShortcuts) { appType ->
+                        items(gridShortcuts) { appType ->
                             DesktopShortcutTile(
                                 label = appType.defaultTitle,
-                                icon = iconForAppType(appType),
+                                icon = appIconFor(appType),
                                 iconSizeDp = preferences.shortcutIconSizeDp,
                                 onClick = { viewModel.openWindow(appType) }
                             )
@@ -569,6 +589,7 @@ fun DesktopShellScreen(
                         DesktopWindowFrame(
                             window = win,
                             isActive = win.id == activeId,
+                            icon = appIconFor(win.appType),
                             isTouchMode = isTouchMode,
                             onFocus = { viewModel.focusWindow(win.id) },
                             onMove = { dx, dy -> viewModel.moveWindow(win.id, dx, dy) },
@@ -725,7 +746,7 @@ fun DesktopShellScreen(
                             viewModel.openFileInViewer(uri, name, mime)
                             showStartMenu = false
                         },
-                        iconProvider = ::iconForAppType,
+                        iconProvider = ::appIconFor,
                         modifier = Modifier.align(Alignment.BottomStart).zIndex(OVERLAY_Z + 2f)
                     )
                 }
@@ -845,15 +866,25 @@ private fun DesktopShortcutTile(
     iconSizeDp: Int,
     onClick: () -> Unit
 ) {
+    val boxSize = (iconSizeDp + 18).dp
     Column(
         modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-            .padding(8.dp),
+            .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(iconSizeDp.dp))
-        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .size(boxSize)
+                .background(Color(0xFF0F172A).copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = Color(0xFFE2E8F0), modifier = Modifier.size((iconSizeDp * 0.75f).dp))
+        }
+        Spacer(Modifier.height(5.dp))
         Text(
             text = label,
             color = Color.White,
@@ -865,22 +896,6 @@ private fun DesktopShortcutTile(
     }
 }
 
-private fun iconForAppType(type: InternalAppType): ImageVector = when (type) {
-    InternalAppType.FILE_MANAGER -> Icons.Default.Folder
-    InternalAppType.DOCUMENT_VIEWER -> Icons.Default.Description
-    InternalAppType.TEXT_EDITOR -> Icons.Default.EditNote
-    InternalAppType.WEB_BROWSER -> Icons.Default.Language
-    InternalAppType.CALCULATOR -> Icons.Default.Calculate
-    InternalAppType.NOTES -> Icons.Default.EditNote
-    InternalAppType.TASKS -> Icons.Default.CheckBox
-    InternalAppType.CALENDAR -> Icons.Default.CalendarMonth
-    InternalAppType.CLIPBOARD -> Icons.Default.ContentPaste
-    InternalAppType.SCRATCHPAD -> Icons.Default.Brush
-    InternalAppType.APP_LAUNCHER -> Icons.Default.Apps
-    InternalAppType.WEB_APP_MANAGER -> Icons.Default.WebAsset
-    InternalAppType.CUSTOM_WEB_APP -> Icons.Default.WebAsset
-    InternalAppType.SETTINGS -> Icons.Default.Settings
-}
 
 /**
  * Decodes a gallery wallpaper at roughly screen resolution. Decoding a 50-200 MP camera photo at full size
