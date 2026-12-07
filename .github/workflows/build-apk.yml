@@ -23,6 +23,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The action's default list still includes the removed legacy 'tools'
+          # package, which makes sdkmanager fail. Install only what we need.
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Setup Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
