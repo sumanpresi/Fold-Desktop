@@ -51,8 +51,12 @@ class ShellScreenshotTest {
         save("01_desktop")
         compose.onNodeWithContentDescription("Start Menu").performClick()
         settle()
-        compose.onNodeWithText("FoldDesk Start").assertExists()
+        compose.onNodeWithText("Favourites").assertExists()
         save("02_start_menu")
+        compose.onNodeWithText("All apps").performClick()
+        settle()
+        compose.onNodeWithText("Back").assertExists()
+        save("02b_start_all_apps")
     }
 
     @Test

@@ -67,7 +67,9 @@ fun SettingsWindow(
     onStatusMessage: (String) -> Unit,
     onOpenDefaultApps: () -> Unit = {},
     onOpenAddApps: () -> Unit = {},
-    onSetShellStyle: (String) -> Unit = {}
+    onSetShellStyle: (String) -> Unit = {},
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {}
 ) {
     var newProfileName by remember { mutableStateOf("") }
     var newProfileDesc by remember { mutableStateOf("") }
@@ -123,6 +125,25 @@ fun SettingsWindow(
         HorizontalDivider()
 
         Text("Desktop Appearance & Shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Backup & restore", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "Your desktops, icon layout, favourites, taskbar pins, theme, wallpaper choice, default apps and notes are " +
+                "backed up automatically to your Google account (Android backup, about once a day on Wi-Fi while charging) " +
+                "and come back when you reinstall FoldDesk. For an instant copy, save a backup file, for example to Google Drive.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.Button(onClick = onExportBackup) { Text("Save backup file…") }
+            OutlinedButton(onClick = onImportBackup) { Text("Restore from file…") }
+        }
+        Text(
+            "Restoring replaces your current desktops and settings, then FoldDesk closes so you can reopen it. " +
+                "Folder access and gallery wallpapers must be granted again after a reinstall.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
         Text("Style", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("folddesk" to "FoldDesk", "windows11" to "Windows 11").forEach { (key, label) ->

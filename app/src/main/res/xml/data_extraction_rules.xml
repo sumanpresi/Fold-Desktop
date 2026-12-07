@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Google backup (Android 12+): desktops, icons, pins, favourites, settings, notes go to the user's
+     Google account backup and come back automatically when FoldDesk is reinstalled. -->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="database" path="folddesk_os.db" />
-        <exclude domain="database" path="folddesk_os.db-wal" />
-        <exclude domain="database" path="folddesk_os.db-shm" />
+        <include domain="database" path="." />
+        <include domain="file" path="datastore/" />
         <exclude domain="sharedpref" path="folddesk_secure_prefs.xml" />
-        <exclude domain="file" path="documents/" />
-        <exclude domain="file" path="datastore/" />
     </cloud-backup>
     <device-transfer>
+        <include domain="database" path="." />
+        <include domain="file" path="datastore/" />
         <exclude domain="sharedpref" path="folddesk_secure_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -62,6 +62,47 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Settings backup file: save anywhere the picker offers, including Google Drive.
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.folddesk.os.storage.SettingsBackup.export(applicationContext, uri)
+                }
+                viewModel.toast(
+                    res.fold(
+                        onSuccess = { "Backup saved. Your desktops and settings are in that file." },
+                        onFailure = { "Backup failed: ${it.message}" }
+                    )
+                )
+            }
+        }
+    }
+
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.folddesk.os.storage.SettingsBackup.stageImport(applicationContext, uri)
+                }
+                res.onSuccess {
+                    android.widget.Toast.makeText(
+                        this@MainActivity,
+                        "Backup loaded. FoldDesk will close now. Open it again to see your restored desktops.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                    kotlinx.coroutines.delay(1800)
+                    finishAffinity()
+                    kotlin.system.exitProcess(0)
+                }.onFailure { viewModel.toast("Could not restore: ${it.message}") }
+            }
+        }
+    }
+
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -141,7 +182,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestPickWallpaper = { wallpaperPickerLauncher.launch(arrayOf("image/*")) },
                     onRequestDriveAccess = { intent -> runCatching { driveAccessLauncher.launch(intent) } },
-                    onRequestAddLocation = { addLocationLauncher.launch(null) }
+                    onRequestAddLocation = { addLocationLauncher.launch(null) },
+                    onExportBackup = {
+                        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                        exportBackupLauncher.launch("FoldDesk-backup-$stamp.zip")
+                    },
+                    onImportBackup = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
                 )
             }
         }

@@ -161,7 +161,9 @@ fun DesktopShellScreen(
     onRequestExportDocument: (String, String) -> Unit,
     onRequestPickWallpaper: () -> Unit,
     onRequestDriveAccess: (android.content.Intent) -> Unit = {},
-    onRequestAddLocation: () -> Unit = {}
+    onRequestAddLocation: () -> Unit = {},
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val baseDensity = LocalDensity.current
@@ -785,7 +787,9 @@ fun DesktopShellScreen(
                                     onStatusMessage = { viewModel.pushNotification(it) },
                                     onOpenDefaultApps = { showDefaultApps = true },
                                     onOpenAddApps = { showAddAppDialog = true },
-                                    onSetShellStyle = { viewModel.setShellStyle(it) }
+                                    onSetShellStyle = { viewModel.setShellStyle(it) },
+                                    onExportBackup = onExportBackup,
+                                    onImportBackup = onImportBackup
                                 )
                             }
                         }

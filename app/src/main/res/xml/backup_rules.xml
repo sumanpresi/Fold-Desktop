@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Google backup (Android 11 and older): desktops, icons, pins, favourites, settings, notes. -->
 <full-backup-content>
-    <exclude domain="database" path="folddesk_os.db" />
-    <exclude domain="database" path="folddesk_os.db-wal" />
-    <exclude domain="database" path="folddesk_os.db-shm" />
+    <include domain="database" path="." />
+    <include domain="file" path="datastore/" />
+    <!-- Encrypted with a device-only key that cannot be restored on another install. -->
     <exclude domain="sharedpref" path="folddesk_secure_prefs.xml" />
-    <exclude domain="file" path="documents/" />
-    <exclude domain="file" path="datastore/" />
 </full-backup-content>
