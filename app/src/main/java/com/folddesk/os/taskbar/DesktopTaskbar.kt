@@ -300,26 +300,35 @@ fun DesktopTaskbar(
                 Icon(Icons.Default.FilterNone, contentDescription = "Task View", modifier = Modifier.size(17.dp))
             }
 
-            // Pinned apps (unfolded & external displays)
-            if (!compact) {
-                pinnedApps.take(8).forEachIndexed { index, ref ->
-                    PinnedTaskbarIcon(
-                        ref = ref,
-                        installedApps = installedApps,
-                        size = iconBtnSize,
-                        canMoveLeft = index > 0,
-                        canMoveRight = index < pinnedApps.take(8).size - 1,
-                        onLaunch = { onLaunchPinned(ref) },
-                        onUnpin = { onUnpin(ref) },
-                        onMove = { delta -> onMovePinned(ref, delta) }
-                    )
+            // Pinned apps: shown on every screen, including the narrow cover screen. When there are more
+            // than fit, the row scrolls sideways.
+            if (pinnedApps.isNotEmpty() && !pinDropHover) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = (availableWidthDp * (if (compact) 0.42f else 0.4f)).dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    pinnedApps.forEachIndexed { index, ref ->
+                        PinnedTaskbarIcon(
+                            ref = ref,
+                            installedApps = installedApps,
+                            size = iconBtnSize,
+                            canMoveLeft = index > 0,
+                            canMoveRight = index < pinnedApps.size - 1,
+                            onLaunch = { onLaunchPinned(ref) },
+                            onUnpin = { onUnpin(ref) },
+                            onMove = { delta -> onMovePinned(ref, delta) }
+                        )
+                    }
                 }
-                VerticalDivider(modifier = Modifier.height(28.dp).padding(horizontal = 2.dp))
+                if (windows.isNotEmpty()) VerticalDivider(modifier = Modifier.height(28.dp).padding(horizontal = 2.dp))
             }
 
             // Running windows: icon + title chips; scrolls, and groups at 6+ windows.
             Row(
-                modifier = (if (centered || pinDropHover) Modifier.widthIn(max = (availableWidthDp * 0.4f).dp) else Modifier.weight(1f))
+                modifier = (if (centered || pinDropHover) Modifier.widthIn(max = (availableWidthDp * (if (compact) 0.22f else 0.4f)).dp) else Modifier.weight(1f))
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -446,9 +455,15 @@ private fun PinnedTaskbarIcon(
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(8.dp))
+            .semantics {
+                contentDescription = "Pinned: " + when (ref) {
+                    is AppRef.Tool -> ref.type.defaultTitle
+                    is AppRef.Android -> installedApps.find { it.packageName == ref.packageName }?.label ?: ref.packageName
+                }
+            }
             .combinedClickable(onClick = onLaunch, onLongClick = { menu = true }, onLongClickLabel = "Taskbar options")
     ) {
-        AppRefIcon(ref, installedApps, 18.dp)
+        AppRefIcon(ref, installedApps, if (size >= 36.dp) 22.dp else 20.dp)
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; onLaunch() })
             if (canMoveLeft) DropdownMenuItem(text = { Text("Move left") }, onClick = { menu = false; onMove(-1) })

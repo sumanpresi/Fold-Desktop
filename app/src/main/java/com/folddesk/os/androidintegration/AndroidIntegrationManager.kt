@@ -126,7 +126,15 @@ class AndroidIntegrationManager(private val context: Context) {
         val h = (dm.heightPixels * 0.7f).toInt()
         val left = (dm.widthPixels - w) / 2
         val top = (dm.heightPixels - h) / 2
-        return ActivityOptions.makeBasic().apply { launchBounds = Rect(left, top, left + w, top + h) }
+        return ActivityOptions.makeBasic().apply {
+            launchBounds = Rect(left, top, left + w, top + h)
+            // Ask for the freeform (pop-up) windowing mode explicitly. Launch bounds alone are often ignored
+            // on phones; One UI and Android's desktop windowing honour this request when pop-up view is allowed.
+            runCatching {
+                ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+                    .invoke(this, WINDOWING_MODE_FREEFORM)
+            }
+        }
     }
 
     fun appLabel(packageName: String): String = runCatching {
@@ -256,3 +264,5 @@ class AndroidIntegrationManager(private val context: Context) {
         )
     )
 }
+
+private const val WINDOWING_MODE_FREEFORM = 5

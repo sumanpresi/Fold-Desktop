@@ -81,4 +81,42 @@ class ShellScreenshotTest {
         compose.onNodeWithText("New desktop").assertExists()
         save("05_task_view")
     }
+
+    @Test
+    fun windows11LightStyle() {
+        settle()
+        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+        compose.runOnUiThread {
+            vm.setShellStyle("win11light")
+            vm.pinToTaskbar(com.folddesk.os.launcher.AppRef.Tool(com.folddesk.os.windowmanager.InternalAppType.FILE_MANAGER))
+        }
+        settle()
+        save("06_windows11_light")
+        compose.onNodeWithContentDescription("Pinned: File Manager", substring = true).assertExists()
+    }
+}
+
+/** The Fold's narrow cover screen: pinned taskbar apps must still be visible. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h740dp-port-xhdpi")
+class CoverScreenTaskbarTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun pinnedAppsShowOnCoverScreen() {
+        repeat(6) { Thread.sleep(250); compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
+        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+        compose.runOnUiThread {
+            vm.pinToTaskbar(com.folddesk.os.launcher.AppRef.Tool(com.folddesk.os.windowmanager.InternalAppType.FILE_MANAGER))
+        }
+        repeat(6) { Thread.sleep(250); compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
+        val dir = File("build/outputs/screenshots").apply { mkdirs() }
+        val view = compose.activity.window.decorView
+        val bmp = Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(android.graphics.Canvas(bmp)) }
+        File(dir, "07_cover_taskbar.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        compose.onNodeWithContentDescription("Pinned: File Manager", substring = true).assertExists()
+    }
 }

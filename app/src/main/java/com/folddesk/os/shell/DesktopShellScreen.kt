@@ -966,7 +966,7 @@ fun DesktopShellScreen(
                     isTouchMode = isTouchMode,
                     pinnedApps = pinnedRefs,
                     installedApps = installedApps,
-                    onLaunchPinned = { viewModel.launchApp(it) },
+                    onLaunchPinned = { viewModel.launchApp(it, popup = true) },
                     onUnpin = { viewModel.unpinFromTaskbar(it) },
                     onMovePinned = { ref, d -> viewModel.movePinned(ref, d) },
                     driveLabels = drives.map { it.label },

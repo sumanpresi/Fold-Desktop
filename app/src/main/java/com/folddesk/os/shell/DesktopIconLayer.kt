@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
@@ -118,17 +119,24 @@ fun DesktopIconLayer(
                     .zIndex(if (isDragging) 10f else 0f)
                     .alpha(if (isDragging) 0.85f else 1f)
                     .pointerInput(key, placed, cols, rows, taskbarTopInWindowPx) {
+                        // Finger position in window coordinates (the tile moves with the finger).
+                        var fingerY = 0f
+                        val slack = 24.dp.toPx()
                         fun overTaskbar(): Boolean =
-                            taskbarTopInWindowPx > 0f &&
-                                origin.y + baseY + dragOffset.y + cellHpx * 0.5f >= taskbarTopInWindowPx
+                            taskbarTopInWindowPx > 0f && (
+                                origin.y + baseY + dragOffset.y + fingerY >= taskbarTopInWindowPx - slack ||
+                                    origin.y + baseY + dragOffset.y + cellHpx * 0.5f >= taskbarTopInWindowPx
+                                )
                         detectDragGestures(
-                            onDragStart = {
+                            onDragStart = { start ->
+                                fingerY = start.y
                                 dragKey = key
                                 dragOffset = Offset.Zero
                             },
                             onDrag = { change, amount ->
                                 change.consume()
                                 dragOffset += amount
+                                fingerY = change.position.y
                                 onDragOverTaskbar(overTaskbar())
                             },
                             onDragEnd = {
