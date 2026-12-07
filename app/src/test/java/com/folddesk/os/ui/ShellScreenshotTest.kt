@@ -88,7 +88,7 @@ class ShellScreenshotTest {
         val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
         compose.runOnUiThread {
             vm.setShellStyle("win11light")
-            vm.pinToTaskbar(com.folddesk.os.launcher.AppRef.Tool(com.folddesk.os.windowmanager.InternalAppType.FILE_MANAGER))
+            vm.pinToTaskbar(com.folddesk.os.launcher.AppRef.Tool(com.folddesk.os.windowmanager.InternalAppType.FILE_MANAGER), 0)
         }
         settle()
         save("06_windows11_light")
@@ -109,7 +109,7 @@ class CoverScreenTaskbarTest {
         repeat(6) { Thread.sleep(250); compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
         val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
         compose.runOnUiThread {
-            vm.pinToTaskbar(com.folddesk.os.launcher.AppRef.Tool(com.folddesk.os.windowmanager.InternalAppType.FILE_MANAGER))
+            vm.pinToTaskbar(com.folddesk.os.launcher.AppRef.Tool(com.folddesk.os.windowmanager.InternalAppType.FILE_MANAGER), 0)
         }
         repeat(6) { Thread.sleep(250); compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
         val dir = File("build/outputs/screenshots").apply { mkdirs() }
