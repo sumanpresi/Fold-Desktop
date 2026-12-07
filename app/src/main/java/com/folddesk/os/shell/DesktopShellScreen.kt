@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -236,6 +239,11 @@ fun DesktopShellScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                // Keep the top bar, desktop and taskbar clear of the status bar, display cutout, Samsung's
+                // taskbar / navigation bar and the keyboard. In immersive mode the system bars are hidden,
+                // these insets become zero, and FoldDesk uses the full screen.
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when {
@@ -508,7 +516,7 @@ fun DesktopShellScreen(
                             .offset { IntOffset(dividerXPx - 4, 8) }
                             .width(12.dp)
                             .height((deskH - 16f).coerceAtLeast(40f).dp)
-                            .zIndex(8500f)
+                            .zIndex(OVERLAY_Z)
                             .semantics { contentDescription = "Resize split screen divider" }
                             .background(
                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
@@ -538,7 +546,7 @@ fun DesktopShellScreen(
                             .offset { IntOffset(px, py) }
                             .width(preview.rect.width.dp)
                             .height(preview.rect.height.dp)
-                            .zIndex(9200f),
+                            .zIndex(OVERLAY_Z + 1f),
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
                         border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
@@ -718,7 +726,7 @@ fun DesktopShellScreen(
                             showStartMenu = false
                         },
                         iconProvider = ::iconForAppType,
-                        modifier = Modifier.align(Alignment.BottomStart).zIndex(9999f)
+                        modifier = Modifier.align(Alignment.BottomStart).zIndex(OVERLAY_Z + 2f)
                     )
                 }
 
@@ -733,7 +741,7 @@ fun DesktopShellScreen(
                             .padding(10.dp)
                             .width(panelWidth)
                             .height(360.dp)
-                            .zIndex(9999f)
+                            .zIndex(OVERLAY_Z + 2f)
                     ) {
                         Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
                             Row(
@@ -901,3 +909,10 @@ private fun readBatteryInfo(context: Context): Pair<Int, Boolean> {
         status == BatteryManager.BATTERY_STATUS_FULL
     return Pair(pct, charging)
 }
+
+/**
+ * Window z-order grows by one on every focus and is saved between sessions, so after enough use windows
+ * reached the old fixed overlay values (8500-9999) and covered the Start menu and notification panel.
+ * Keep overlays far above any realistic window z-index.
+ */
+private const val OVERLAY_Z = 1_000_000_000f

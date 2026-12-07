@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -75,7 +76,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        // Android 15+ (targetSdk 35) always draws apps edge-to-edge and ignores setDecorFitsSystemWindows(true),
+        // so the status bar and Samsung's taskbar were drawn over FoldDesk's top bar and Start/taskbar.
+        // Opt in explicitly and let the Compose shell pad itself with the system-bar insets.
+        enableEdgeToEdge()
 
         lifecycleScope.launch {
             foldableManager.observeDisplayState(this@MainActivity).collect { state ->
