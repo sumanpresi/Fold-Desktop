@@ -258,8 +258,8 @@ class SafFileRepository(private val context: Context) {
 
     fun resolvePathFromRoot(rootDoc: DocumentFile?, segments: List<String>): List<DocumentFile> {
         if (rootDoc == null || !rootDoc.exists()) return emptyList()
-        val stack = mutableListOf(rootDoc)
-        var current = rootDoc
+        val stack = mutableListOf<DocumentFile>(rootDoc)
+        var current: DocumentFile = rootDoc
         for (segment in segments) {
             val child = current.findFile(segment)
             if (child != null && child.isDirectory) {
