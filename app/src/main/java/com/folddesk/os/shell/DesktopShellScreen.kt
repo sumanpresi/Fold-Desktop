@@ -12,6 +12,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -144,6 +145,7 @@ fun DesktopShellScreen(
 ) {
     val context = LocalContext.current
     val baseDensity = LocalDensity.current
+    val systemIsDark = isSystemInDarkTheme()
     val preferences by viewModel.preferences.collectAsState()
     val workspaces by viewModel.workspaces.collectAsState()
     val workspaceSnapshots by viewModel.workspaceSnapshots.collectAsState()
@@ -345,15 +347,17 @@ fun DesktopShellScreen(
                     ) {
                         Icon(Icons.Default.ViewAgenda, contentDescription = "Window overview")
                     }
+                    // Resolve "follow system" too; otherwise the first tap did nothing visible in system dark mode.
+                    val isDarkNow = preferences.themeMode == ThemeMode.DARK ||
+                        (preferences.themeMode == ThemeMode.SYSTEM && systemIsDark)
                     IconButton(
                         onClick = {
-                            val next = if (preferences.themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
-                            viewModel.setThemeMode(next)
+                            viewModel.setThemeMode(if (isDarkNow) ThemeMode.LIGHT else ThemeMode.DARK)
                         },
                         modifier = Modifier.size(topBtnSize)
                     ) {
                         Icon(
-                            imageVector = if (preferences.themeMode == ThemeMode.DARK) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            imageVector = if (isDarkNow) Icons.Default.LightMode else Icons.Default.DarkMode,
                             contentDescription = "Toggle light or dark mode"
                         )
                     }

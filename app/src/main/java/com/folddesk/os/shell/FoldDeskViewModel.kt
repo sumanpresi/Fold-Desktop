@@ -570,7 +570,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
                 isSwitchingWorkspace = false
             }
             refreshWorkspaceSnapshots()
-            pushNotification("Switched workspace profile (layout: ${loaded.layoutMode.name}).")
+            pushNotification("Switched workspace profile (layout: ${_layoutMode.value.name}).")
         }
     }
 

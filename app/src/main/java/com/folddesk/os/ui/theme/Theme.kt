@@ -20,7 +20,14 @@ private val DarkColors = darkColorScheme(
     onSurface = Color(0xFFF1F5F9),
     surfaceVariant = Color(0xFF283548),
     onSurfaceVariant = Color(0xFFCBD5E1),
-    outline = Color(0xFF475569)
+    outline = Color(0xFF475569),
+    // Without these, Material 3 falls back to its default purple palette for warning/conflict banners.
+    tertiary = Color(0xFFFBBF24),
+    onTertiary = Color(0xFF1F1300),
+    tertiaryContainer = Color(0xFF4A3708),
+    onTertiaryContainer = Color(0xFFFDE68A),
+    secondaryContainer = Color(0xFF334155),
+    onSecondaryContainer = Color(0xFFE2E8F0)
 )
 
 private val LightColors = lightColorScheme(
@@ -36,7 +43,13 @@ private val LightColors = lightColorScheme(
     onSurface = Color(0xFF0F172A),
     surfaceVariant = Color(0xFFE2E8F0),
     onSurfaceVariant = Color(0xFF334155),
-    outline = Color(0xFF94A3B8)
+    outline = Color(0xFF94A3B8),
+    tertiary = Color(0xFFB45309),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFEF3C7),
+    onTertiaryContainer = Color(0xFF78350F),
+    secondaryContainer = Color(0xFFE2E8F0),
+    onSecondaryContainer = Color(0xFF0F172A)
 )
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
