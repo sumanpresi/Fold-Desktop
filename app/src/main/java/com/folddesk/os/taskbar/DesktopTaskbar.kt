@@ -236,40 +236,7 @@ fun DesktopTaskbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
         ) {
-            // Bottom-left corner: attached USB drives / SD cards (tap for Open / Eject).
-            if (driveLabels.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                        .semantics { contentDescription = "External storage: ${driveLabels.joinToString()}" }
-                        .clickable(onClick = onToggleDrives)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Icon(Icons.Default.Usb, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    if (!compact) {
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            if (driveLabels.size == 1) driveLabels.first() else "${driveLabels.size} drives",
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 110.dp)
-                        )
-                    }
-                }
-            }
-            if (pinDropHover) {
-                Text(
-                    "Drop to pin to taskbar",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.weight(1f)
-                )
-            } else if (centered) {
-                Spacer(Modifier.weight(1f))
-            }
+            // Start always sits at the far left (Suman's choice), so pinned apps get the rest of the bar.
             // Start button: filled accent pill, as in the design prototype.
             val win11Start = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
             Surface(
@@ -301,6 +268,38 @@ fun DesktopTaskbar(
                 }
             }
 
+            // Bottom-left corner: attached USB drives / SD cards (tap for Open / Eject).
+            if (driveLabels.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                        .semantics { contentDescription = "External storage: ${driveLabels.joinToString()}" }
+                        .clickable(onClick = onToggleDrives)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Default.Usb, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    if (!compact) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (driveLabels.size == 1) driveLabels.first() else "${driveLabels.size} drives",
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 110.dp)
+                        )
+                    }
+                }
+            }
+            if (pinDropHover) {
+                Text(
+                    "Drop to pin to taskbar",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+            }
             IconButton(onClick = onOpenTaskView, modifier = Modifier.size(iconBtnSize)) {
                 Icon(Icons.Default.FilterNone, contentDescription = "Task View", modifier = Modifier.size(17.dp))
             }
@@ -310,7 +309,7 @@ fun DesktopTaskbar(
             if ((pinnedApps.isNotEmpty() || unpinnedRunning.isNotEmpty()) && !pinDropHover) {
                 Row(
                     modifier = Modifier
-                        .widthIn(max = (availableWidthDp * (if (compact) 0.42f else 0.4f)).dp)
+                        .widthIn(max = (availableWidthDp * (if (windows.isEmpty()) 0.62f else 0.45f)).dp)
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
                     verticalAlignment = Alignment.CenterVertically
