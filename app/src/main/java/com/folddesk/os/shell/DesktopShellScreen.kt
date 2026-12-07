@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewColumn
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WebAsset
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -97,6 +98,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -190,6 +192,7 @@ fun DesktopShellScreen(
     var showWorkspaceSwitcher by remember { mutableStateOf(false) }
     var showWindowOverview by remember { mutableStateOf(false) }
     var showTaskView by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
     var showAddAppDialog by remember { mutableStateOf(false) }
     var showDefaultApps by remember { mutableStateOf(false) }
     var taskbarRevealed by remember { mutableStateOf(true) }
@@ -306,6 +309,14 @@ fun DesktopShellScreen(
                             viewModel.closeActiveWindow()
                             true
                         }
+                        // Universal search, like Spotlight. Samsung keyboards may use Ctrl+Space to switch
+                        // language before FoldDesk sees it, so Alt+Space and Win+S work too.
+                        (keyEvent.isCtrlPressed || keyEvent.isAltPressed) && keyEvent.key == Key.Spacebar ||
+                            keyEvent.isMetaPressed && keyEvent.key == Key.S -> {
+                            showSearch = !showSearch
+                            showStartMenu = false
+                            true
+                        }
                         // Win+1 ... Win+9 open the 1st ... 9th pinned taskbar app, as on Windows.
                         keyEvent.isMetaPressed && keyEvent.key in pinnedNumberKeys -> {
                             val idx = pinnedNumberKeys.indexOf(keyEvent.key)
@@ -398,6 +409,10 @@ fun DesktopShellScreen(
 
                     Spacer(Modifier.weight(1f))
 
+                    TopBarButton(Icons.Default.Search, "Search (Ctrl+Space)", topBtnSize, showSearch) {
+                        showSearch = true
+                        showStartMenu = false
+                    }
                     TopBarButton(Icons.Default.ViewColumn, "Side by side", topBtnSize, layoutMode == WindowLayoutMode.SIDE_BY_SIDE) {
                         viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.SIDE_BY_SIDE, "side by side")
                     }
@@ -845,6 +860,50 @@ fun DesktopShellScreen(
                         },
                         iconProvider = ::appIconFor,
                         modifier = Modifier.align(Alignment.BottomStart).zIndex(OVERLAY_Z + 2f)
+                    )
+                }
+
+                if (showSearch) {
+                    UniversalSearchOverlay(
+                        installedApps = installedApps,
+                        desktops = workspaces.map { it.id to it.name },
+                        notes = allNotes,
+                        documents = allDocuments,
+                        onSearchFiles = { q -> viewModel.searchAuthorizedFiles(q) },
+                        onOpen = { hit ->
+                            when (hit) {
+                                is SearchHit.App -> viewModel.launchApp(hit.ref)
+                                is SearchHit.Note -> viewModel.openSavedNote(hit.note)
+                                is SearchHit.Document -> viewModel.openSavedDocument(hit.doc)
+                                is SearchHit.File ->
+                                    if (hit.item.isDirectory) viewModel.openFolderApp()
+                                    else viewModel.openFileWithDefault(hit.item.uri, hit.item.name, hit.item.mimeType)
+                                is SearchHit.Desktop -> viewModel.switchWorkspace(hit.id)
+                                is SearchHit.Calculation -> viewModel.copyToClipboard("Result", hit.result)
+                                is SearchHit.Web -> viewModel.openWebSearch(hit.query)
+                                is SearchHit.Action -> when (hit.action) {
+                                    SearchAction.SETTINGS, SearchAction.STYLE, SearchAction.BACKUP ->
+                                        viewModel.openWindow(InternalAppType.SETTINGS)
+                                    SearchAction.TASK_VIEW -> {
+                                        viewModel.refreshWorkspaceSnapshots()
+                                        showTaskView = true
+                                    }
+                                    SearchAction.NEW_DESKTOP -> viewModel.createDesktop()
+                                    SearchAction.WALLPAPER -> showWallpaperPicker = true
+                                    SearchAction.DARK_MODE -> {
+                                        val dark = preferences.themeMode == ThemeMode.DARK ||
+                                            (preferences.themeMode == ThemeMode.SYSTEM && systemIsDark)
+                                        viewModel.setThemeMode(if (dark) ThemeMode.LIGHT else ThemeMode.DARK)
+                                    }
+                                    SearchAction.SIDE_BY_SIDE ->
+                                        viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.SIDE_BY_SIDE, "side by side")
+                                    SearchAction.GRID ->
+                                        viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.FOUR_GRID, "in a grid")
+                                }
+                            }
+                        },
+                        onDismiss = { showSearch = false },
+                        modifier = Modifier.zIndex(OVERLAY_Z + 6f)
                     )
                 }
 

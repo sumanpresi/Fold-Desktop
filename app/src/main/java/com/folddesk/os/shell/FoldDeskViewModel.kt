@@ -761,6 +761,17 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** Folder handler: built-in File Manager window, or the chosen Android file app. */
+    fun openWebSearch(query: String) {
+        val url = "https://www.google.com/search?q=" + android.net.Uri.encode(query)
+        pushNotification(integrationManager.openUrlInCustomTab(url).message)
+    }
+
+    fun copyToClipboard(label: String, text: String) {
+        val cm = getApplication<android.app.Application>().getSystemService(android.content.ClipboardManager::class.java)
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+        toast("Copied $text")
+    }
+
     fun openFolderApp() {
         val handler = defaultHandlers()[FileCategory.FOLDER] ?: DefaultHandler.BUILT_IN
         if (handler.startsWith("pkg:")) launchApp(AppRef.Android(handler.removePrefix("pkg:")))

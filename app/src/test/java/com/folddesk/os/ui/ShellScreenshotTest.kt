@@ -83,6 +83,15 @@ class ShellScreenshotTest {
     }
 
     @Test
+    fun topBarSearchOpensUniversalSearch() {
+        settle()
+        compose.onNodeWithContentDescription("Search (Ctrl+Space)").performClick()
+        settle()
+        compose.onNodeWithText("Search apps, settings, notes, files… or type 12*8").assertExists()
+        save("09_universal_search")
+    }
+
+    @Test
     fun windows11LightStyle() {
         settle()
         val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
