@@ -36,11 +36,15 @@ fun VisualWorkspaceSwitcherDialog(
     activeWorkspaceId: String,
     snapshots: List<WorkspacePreviewSnapshot>,
     onSelectWorkspace: (String) -> Unit,
+    onCreateDesktop: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Workspace Switcher") },
+        title = { Text("Desktops") },
+        dismissButton = {
+            TextButton(onClick = onCreateDesktop) { Text("+ New desktop") }
+        },
         text = {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().height(380.dp),

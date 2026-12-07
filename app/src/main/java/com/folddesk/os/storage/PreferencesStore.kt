@@ -29,7 +29,11 @@ data class DesktopPreferences(
     val uiScale: Float = 1.0f,
     val autoHideTaskbar: Boolean = false,
     val pinnedTaskbarAppsCsv: String = "FILE_MANAGER,TEXT_EDITOR,WEB_BROWSER,NOTES,CALCULATOR",
-    val favoriteAppsCsv: String = "FILE_MANAGER,TEXT_EDITOR,DOCUMENT_VIEWER,NOTES"
+    val favoriteAppsCsv: String = "FILE_MANAGER,TEXT_EDITOR,DOCUMENT_VIEWER,NOTES",
+    /** "CATEGORY=handler;..." where handler is builtin, ask, or pkg:<package>. */
+    val defaultHandlersRaw: String = "",
+    /** Open Android apps in Samsung pop-up (freeform) view when launched from FoldDesk. */
+    val androidAppsAsPopup: Boolean = true
 )
 
 class PreferencesStore(private val context: Context) {
@@ -49,6 +53,8 @@ class PreferencesStore(private val context: Context) {
         val AUTO_HIDE_TASKBAR = booleanPreferencesKey("auto_hide_taskbar")
         val PINNED_TASKBAR_APPS = stringPreferencesKey("pinned_taskbar_apps")
         val FAVORITE_APPS = stringPreferencesKey("favorite_apps")
+        val DEFAULT_HANDLERS = stringPreferencesKey("default_handlers")
+        val ANDROID_APPS_AS_POPUP = booleanPreferencesKey("android_apps_as_popup")
     }
 
     val preferencesFlow: Flow<DesktopPreferences> = context.dataStore.data.map { prefs ->
@@ -73,7 +79,9 @@ class PreferencesStore(private val context: Context) {
             pinnedTaskbarAppsCsv = prefs[Keys.PINNED_TASKBAR_APPS]
                 ?: "FILE_MANAGER,TEXT_EDITOR,WEB_BROWSER,NOTES,CALCULATOR",
             favoriteAppsCsv = prefs[Keys.FAVORITE_APPS]
-                ?: "FILE_MANAGER,TEXT_EDITOR,DOCUMENT_VIEWER,NOTES"
+                ?: "FILE_MANAGER,TEXT_EDITOR,DOCUMENT_VIEWER,NOTES",
+            defaultHandlersRaw = prefs[Keys.DEFAULT_HANDLERS] ?: "",
+            androidAppsAsPopup = prefs[Keys.ANDROID_APPS_AS_POPUP] ?: true
         )
     }
 
@@ -144,5 +152,13 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setFavoriteAppsCsv(csv: String) {
         context.dataStore.edit { it[Keys.FAVORITE_APPS] = csv }
+    }
+
+    suspend fun setDefaultHandlersRaw(raw: String) {
+        context.dataStore.edit { it[Keys.DEFAULT_HANDLERS] = raw }
+    }
+
+    suspend fun setAndroidAppsAsPopup(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ANDROID_APPS_AS_POPUP] = enabled }
     }
 }

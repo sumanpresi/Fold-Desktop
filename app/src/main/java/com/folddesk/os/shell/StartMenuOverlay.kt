@@ -24,7 +24,13 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.clip
+import com.folddesk.os.launcher.AppRef
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -108,7 +114,10 @@ fun StartMenuOverlay(
     deskWidthDp: Float,
     deskHeightDp: Float,
     recentApps: List<InternalAppType>,
-    favoriteApps: List<InternalAppType>,
+    favoriteApps: List<AppRef>,
+    onLaunchApp: (AppRef) -> Unit,
+    onToggleFavorite: (AppRef) -> Unit,
+    onAddToDesktop: (AppRef) -> Unit,
     notes: List<NoteEntity>,
     documents: List<EditorDocumentEntity>,
     installedApps: List<InstalledAppInfo>,
@@ -116,7 +125,6 @@ fun StartMenuOverlay(
     onOpenTool: (InternalAppType) -> Unit,
     onOpenDocument: (EditorDocumentEntity) -> Unit,
     onOpenNote: (NoteEntity) -> Unit,
-    onLaunchInstalledApp: (String) -> Unit,
     onOpenFile: (Uri, String, String) -> Unit,
     iconProvider: (InternalAppType) -> ImageVector,
     modifier: Modifier = Modifier
@@ -174,13 +182,31 @@ fun StartMenuOverlay(
 
             if (query.isBlank()) {
                 if (favoriteApps.isNotEmpty()) {
+                    // Favourites: built-in tools and Android apps. Android apps open in pop-up view.
                     Text("Favourites", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(favoriteApps) { app ->
-                            AssistChip(
-                                onClick = { onOpenTool(app) },
-                                label = { Text(app.defaultTitle) }
-                            )
+                    Spacer(Modifier.height(4.dp))
+                    favoriteApps.take(12).chunked(4).forEach { row ->
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            row.forEach { ref ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onLaunchApp(ref) }
+                                        .padding(vertical = 6.dp)
+                                ) {
+                                    AppRefIcon(ref, installedApps, 28.dp)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        favouriteLabel(ref, installedApps),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                     Spacer(Modifier.height(4.dp))
@@ -263,17 +289,16 @@ fun StartMenuOverlay(
                         )
                     }
                     items(results.tools) { tool ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenTool(tool) }
-                                .padding(vertical = 8.dp, horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(iconProvider(tool), contentDescription = null, modifier = Modifier.size(20.dp))
-                            Text(tool.defaultTitle, style = MaterialTheme.typography.bodyMedium)
-                        }
+                        val ref = AppRef.Tool(tool)
+                        AppResultRow(
+                            ref = ref,
+                            label = tool.defaultTitle,
+                            installedApps = installedApps,
+                            isFavorite = favoriteApps.any { it.key == ref.key },
+                            onOpen = { onOpenTool(tool) },
+                            onToggleFavorite = { onToggleFavorite(ref) },
+                            onAddToDesktop = { onAddToDesktop(ref) }
+                        )
                     }
                 }
 
@@ -359,20 +384,60 @@ fun StartMenuOverlay(
                         )
                     }
                     items(results.installedApps, key = { "apk_${it.packageName}" }) { app ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onLaunchInstalledApp(app.packageName) }
-                                .padding(vertical = 7.dp, horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(Icons.Default.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        val ref = AppRef.Android(app.packageName)
+                        AppResultRow(
+                            ref = ref,
+                            label = app.label,
+                            installedApps = installedApps,
+                            isFavorite = favoriteApps.any { it.key == ref.key },
+                            onOpen = { onLaunchApp(ref) },
+                            onToggleFavorite = { onToggleFavorite(ref) },
+                            onAddToDesktop = { onAddToDesktop(ref) }
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+private fun favouriteLabel(ref: AppRef, installedApps: List<InstalledAppInfo>): String = when (ref) {
+    is AppRef.Tool -> ref.type.defaultTitle
+    is AppRef.Android -> installedApps.find { it.packageName == ref.packageName }?.label ?: ref.packageName
+}
+
+/** Search result row: tap to open (Android apps as pop-ups); star = favourite; + = add to desktop. */
+@Composable
+private fun AppResultRow(
+    ref: AppRef,
+    label: String,
+    installedApps: List<InstalledAppInfo>,
+    isFavorite: Boolean,
+    onOpen: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onAddToDesktop: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onOpen)
+            .padding(vertical = 2.dp, horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        AppRefIcon(ref, installedApps, 22.dp)
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                contentDescription = if (isFavorite) "Remove $label from favourites" else "Add $label to favourites",
+                tint = if (isFavorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        IconButton(onClick = onAddToDesktop, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.AddToHomeScreen, contentDescription = "Add $label to desktop", modifier = Modifier.size(18.dp))
         }
     }
 }

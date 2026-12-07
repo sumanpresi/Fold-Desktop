@@ -12,6 +12,7 @@ import com.folddesk.os.windowmanager.WindowRectDp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.folddesk.os.launcher.AppRef
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -264,6 +265,20 @@ class WorkspaceManager(
         }
         val names = runCatching { json.decodeFromString<List<String>>(workspace.shortcutsJson) }
             .getOrDefault(emptyList())
-        return names.mapNotNull { runCatching { InternalAppType.valueOf(it) }.getOrNull() }
+        return names.mapNotNull { runCatching { InternalAppType.valueOf(it.removePrefix("tool:")) }.getOrNull() }
+    }
+
+    /** Desktop icons of a desktop (workspace): built-in tools and Android apps, in the user's order. */
+    fun parseDesktopItems(workspace: WorkspaceEntity?): List<AppRef> {
+        if (workspace == null) return parseShortcuts(null).map { AppRef.Tool(it) }
+        val names = runCatching { json.decodeFromString<List<String>>(workspace.shortcutsJson) }
+            .getOrDefault(emptyList())
+        return AppRef.parseList(names)
+    }
+
+    suspend fun setDesktopItems(workspaceId: String, items: List<AppRef>) = saveMutex.withLock {
+        val ws = workspaceDao.getById(workspaceId) ?: return@withLock
+        val encoded = json.encodeToString(items.distinctBy { it.key }.map { it.key })
+        workspaceDao.upsert(ws.copy(shortcutsJson = encoded, updatedAt = System.currentTimeMillis()))
     }
 }

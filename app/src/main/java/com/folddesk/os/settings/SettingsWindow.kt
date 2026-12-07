@@ -64,7 +64,9 @@ fun SettingsWindow(
     onSelectWorkspace: (String) -> Unit,
     onCreateWorkspace: (String, String) -> Unit,
     onDeleteWorkspace: (String) -> Unit,
-    onStatusMessage: (String) -> Unit
+    onStatusMessage: (String) -> Unit,
+    onOpenDefaultApps: () -> Unit = {},
+    onOpenAddApps: () -> Unit = {}
 ) {
     var newProfileName by remember { mutableStateOf("") }
     var newProfileDesc by remember { mutableStateOf("") }
@@ -102,6 +104,14 @@ fun SettingsWindow(
                     label = { Text(lbl) }
                 )
             }
+        }
+
+        HorizontalDivider()
+
+        Text("Apps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onOpenDefaultApps) { Text("Default apps") }
+            OutlinedButton(onClick = onOpenAddApps) { Text("Add apps to desktop") }
         }
 
         HorizontalDivider()

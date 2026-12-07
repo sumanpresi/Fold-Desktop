@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.folddesk.os.androidintegration.AndroidIntegrationManager
+import com.folddesk.os.androidintegration.ExternalLaunchMode
+import com.folddesk.os.launcher.AppRef
+import com.folddesk.os.launcher.DefaultHandler
+import com.folddesk.os.launcher.FileCategory
 import com.folddesk.os.apps.DocumentSaveResult
 import com.folddesk.os.apps.EditorSaveCoordinator
 import com.folddesk.os.files.SafFileItem
@@ -600,6 +604,114 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             preferencesStore.setPinnedTaskbarAppsCsv(current.joinToString(",") { it.name })
             persistCurrentWorkspaceSuspend()
         }
+    }
+
+    // ---------- Desktop icons, favourites, pop-up launching, default apps, multiple desktops ----------
+
+    fun desktopItems(workspace: WorkspaceEntity?): List<AppRef> = workspaceManager.parseDesktopItems(workspace)
+
+    private fun currentDesktopItems(): List<AppRef> =
+        desktopItems(workspaces.value.find { it.id == activeWorkspaceId })
+
+    fun addToDesktop(ref: AppRef) {
+        val current = currentDesktopItems()
+        if (current.any { it.key == ref.key }) {
+            pushNotification("${labelFor(ref)} is already on this desktop.")
+            return
+        }
+        viewModelScope.launch {
+            workspaceManager.setDesktopItems(activeWorkspaceId, current + ref)
+            pushNotification("Added ${labelFor(ref)} to the desktop.")
+        }
+    }
+
+    fun removeFromDesktop(ref: AppRef) {
+        viewModelScope.launch {
+            workspaceManager.setDesktopItems(activeWorkspaceId, currentDesktopItems().filterNot { it.key == ref.key })
+        }
+    }
+
+    fun favoriteRefs(csv: String): List<AppRef> = AppRef.parseCsv(csv)
+
+    fun toggleFavorite(ref: AppRef) {
+        val current = favoriteRefs(preferences.value.favoriteAppsCsv)
+        val next = if (current.any { it.key == ref.key }) current.filterNot { it.key == ref.key } else current + ref
+        viewModelScope.launch {
+            preferencesStore.setFavoriteAppsCsv(AppRef.toCsv(next))
+        }
+    }
+
+    fun labelFor(ref: AppRef): String = when (ref) {
+        is AppRef.Tool -> ref.type.defaultTitle
+        is AppRef.Android -> _installedApps.value.find { it.packageName == ref.packageName }?.label
+            ?: integrationManager.appLabel(ref.packageName)
+    }
+
+    /**
+     * Opens any app. Built-in tools open as a floating FoldDesk window on the current desktop; Android apps
+     * open in Samsung pop-up view (or full screen when [popup] is false or pop-ups are switched off).
+     */
+    fun launchApp(ref: AppRef, popup: Boolean = preferences.value.androidAppsAsPopup) {
+        when (ref) {
+            is AppRef.Tool -> if (ref.type == InternalAppType.FILE_MANAGER) openFolderApp() else openWindow(ref.type)
+            is AppRef.Android -> {
+                val mode = if (popup) ExternalLaunchMode.FREEFORM_POPUP_ATTEMPT else ExternalLaunchMode.STANDARD
+                pushNotification(integrationManager.launchInstalledApp(ref.packageName, mode).message)
+            }
+        }
+    }
+
+    fun setAndroidAppsAsPopup(enabled: Boolean) = viewModelScope.launch { preferencesStore.setAndroidAppsAsPopup(enabled) }
+
+    fun defaultHandlers(): Map<FileCategory, String> = DefaultHandler.parseMap(preferences.value.defaultHandlersRaw)
+
+    fun setDefaultHandler(category: FileCategory, handler: String) {
+        val next = defaultHandlers().toMutableMap().apply {
+            if (handler == DefaultHandler.BUILT_IN) remove(category) else put(category, handler)
+        }
+        viewModelScope.launch { preferencesStore.setDefaultHandlersRaw(DefaultHandler.encodeMap(next)) }
+    }
+
+    /** Opens a file with the app the user chose for its type in Settings > Default apps. */
+    fun openFileWithDefault(uri: Uri, name: String, mimeType: String, preferEditor: Boolean = false) {
+        val category = FileCategory.forFile(name, mimeType)
+        val handler = defaultHandlers()[category] ?: DefaultHandler.BUILT_IN
+        when {
+            handler == DefaultHandler.ASK -> pushNotification(integrationManager.openUriExternally(uri, mimeType).message)
+            handler.startsWith("pkg:") -> {
+                val res = integrationManager.openUriInApp(
+                    uri, mimeType, handler.removePrefix("pkg:"), popup = preferences.value.androidAppsAsPopup
+                )
+                pushNotification(res.message)
+                if (!res.launched) openBuiltIn(uri, name, mimeType, preferEditor)
+            }
+            else -> openBuiltIn(uri, name, mimeType, preferEditor)
+        }
+    }
+
+    private fun openBuiltIn(uri: Uri, name: String, mimeType: String, preferEditor: Boolean) {
+        if (preferEditor) openFileInEditor(uri, name) else openFileInViewer(uri, name, mimeType)
+    }
+
+    /** Folder handler: built-in File Manager window, or the chosen Android file app. */
+    fun openFolderApp() {
+        val handler = defaultHandlers()[FileCategory.FOLDER] ?: DefaultHandler.BUILT_IN
+        if (handler.startsWith("pkg:")) launchApp(AppRef.Android(handler.removePrefix("pkg:")))
+        else openWindow(InternalAppType.FILE_MANAGER)
+    }
+
+    /** Multiple desktops: each desktop is a workspace with its own windows, icons and layout. */
+    fun createDesktop() {
+        val n = workspaces.value.count { !it.isBuiltIn } + 1
+        createWorkspace("Desktop $n", "Extra desktop")
+    }
+
+    fun switchDesktopBy(step: Int) {
+        val list = workspaces.value
+        if (list.size < 2) return
+        val idx = list.indexOfFirst { it.id == activeWorkspaceId }.coerceAtLeast(0)
+        val next = list[((idx + step) % list.size + list.size) % list.size]
+        switchWorkspace(next.id)
     }
 
     fun parsePinnedApps(csv: String): List<InternalAppType> {

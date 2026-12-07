@@ -102,19 +102,68 @@ class AndroidIntegrationManager(private val context: Context) {
                     launchIntent.addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
                     )
-                    val options = ActivityOptions.makeBasic()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        options.launchBounds = Rect(120, 120, 960, 1100)
-                    }
-                    context.startActivity(launchIntent, options.toBundle())
+                    context.startActivity(launchIntent, popupOptions().toBundle())
                     LaunchResult(
                         true,
-                        "Requested freeform bounds via public ActivityOptions. Samsung One UI enforces pop-up permissions unless DeX or Freeform windowing is active."
+                        "Opening ${appLabel(packageName)} in pop-up view. If it opened full screen, this app or One UI " +
+                            "doesn't allow pop-ups from other apps: drag down from its top corner to make it a pop-up."
                     )
                 }
             }
         } catch (e: Exception) {
             LaunchResult(false, "Could not launch app: ${e.message ?: "unknown error"}")
+        }
+    }
+
+    /**
+     * Pop-up (freeform) launch bounds: a centred window about 60% x 70% of the screen. The old fixed
+     * 840x980 px rectangle was tiny on a Fold's ~2200 px wide inner screen. Launch bounds are a public API;
+     * One UI honours them when pop-up view / multi-window is allowed for the target app.
+     */
+    private fun popupOptions(): ActivityOptions {
+        val dm = context.resources.displayMetrics
+        val w = (dm.widthPixels * 0.6f).toInt()
+        val h = (dm.heightPixels * 0.7f).toInt()
+        val left = (dm.widthPixels - w) / 2
+        val top = (dm.heightPixels - h) / 2
+        return ActivityOptions.makeBasic().apply { launchBounds = Rect(left, top, left + w, top + h) }
+    }
+
+    fun appLabel(packageName: String): String = runCatching {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+    }.getOrDefault(packageName)
+
+    /** Installed apps that can open this MIME type (used by the default-apps chooser). */
+    fun appsThatOpen(mimeType: String): List<Pair<String, String>> {
+        if (mimeType.isBlank()) return emptyList()
+        val pm = context.packageManager
+        val probe = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse("content://com.folddesk.probe/file"), mimeType)
+        }
+        return runCatching {
+            pm.queryIntentActivities(probe, 0)
+                .map { it.activityInfo.packageName }
+                .filter { it != context.packageName }
+                .distinct()
+                .map { it to appLabel(it) }
+                .sortedBy { it.second.lowercase() }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Opens a file in a specific Android app, optionally as a pop-up window. */
+    fun openUriInApp(uri: Uri, mimeType: String?, packageName: String, popup: Boolean): LaunchResult {
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType ?: "*/*")
+                setPackage(packageName)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (popup) addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            }
+            if (popup) context.startActivity(intent, popupOptions().toBundle()) else context.startActivity(intent)
+            LaunchResult(true, "Opened in ${appLabel(packageName)}.")
+        } catch (e: Exception) {
+            LaunchResult(false, "${appLabel(packageName)} could not open this file. Change it in Settings > Default apps.")
         }
     }
 

@@ -34,6 +34,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -125,7 +127,9 @@ fun DesktopTaskbar(
     onQuickLaunch: (InternalAppType) -> Unit,
     onClickWindowTab: (DesktopWindow) -> Unit,
     onOpenWorkspaceSwitcher: () -> Unit,
-    onToggleNotificationPanel: () -> Unit
+    onToggleNotificationPanel: () -> Unit,
+    onPreviousDesktop: () -> Unit = {},
+    onNextDesktop: () -> Unit = {}
 ) {
     val compact = formFactor == ScreenFormFactor.COVER_COMPACT || availableWidthDp < 540f
     val barHeight = if (isTouchMode) 60.dp else 54.dp
@@ -262,8 +266,11 @@ fun DesktopTaskbar(
                 }
             }
 
-            // Workspace pill
+            // Desktop switcher: arrows flip between desktops; the pill opens the desktop overview.
             if (!compact) {
+                IconButton(onClick = onPreviousDesktop, modifier = Modifier.size(iconBtnSize)) {
+                    Icon(Icons.Default.ChevronLeft, contentDescription = "Previous desktop", modifier = Modifier.size(18.dp))
+                }
                 Text(
                     text = workspaceName,
                     style = MaterialTheme.typography.labelMedium,
@@ -278,6 +285,9 @@ fun DesktopTaskbar(
                         .clickable(onClick = onOpenWorkspaceSwitcher)
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
+                IconButton(onClick = onNextDesktop, modifier = Modifier.size(iconBtnSize)) {
+                    Icon(Icons.Default.ChevronRight, contentDescription = "Next desktop", modifier = Modifier.size(18.dp))
+                }
             }
 
             // System tray: battery, two-line clock, notifications with badge

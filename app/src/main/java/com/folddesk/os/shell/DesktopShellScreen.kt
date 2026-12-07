@@ -128,6 +128,10 @@ import com.folddesk.os.settings.SettingsWindow
 import com.folddesk.os.taskbar.DesktopTaskbar
 import com.folddesk.os.ui.theme.ThemeMode
 import com.folddesk.os.ui.theme.appIconFor
+import com.folddesk.os.launcher.AppRef
+import com.folddesk.os.launcher.FileCategory
+import com.folddesk.os.launcher.InstalledAppInfo
+import androidx.compose.material.icons.filled.Add
 import com.folddesk.os.viewer.DocumentViewerWindow
 import com.folddesk.os.webapps.WebAppManagerWindow
 import com.folddesk.os.windowmanager.DesktopWindowFrame
@@ -174,6 +178,8 @@ fun DesktopShellScreen(
     var showDesktopContextMenu by remember { mutableStateOf(false) }
     var showWorkspaceSwitcher by remember { mutableStateOf(false) }
     var showWindowOverview by remember { mutableStateOf(false) }
+    var showAddAppDialog by remember { mutableStateOf(false) }
+    var showDefaultApps by remember { mutableStateOf(false) }
     var taskbarRevealed by remember { mutableStateOf(true) }
 
     var timeLabel by remember { mutableStateOf("") }
@@ -223,9 +229,10 @@ fun DesktopShellScreen(
     val pinnedApps = remember(preferences.pinnedTaskbarAppsCsv) {
         viewModel.parsePinnedApps(preferences.pinnedTaskbarAppsCsv)
     }
-    val favoriteApps = remember(preferences.favoriteAppsCsv) {
-        viewModel.parsePinnedApps(preferences.favoriteAppsCsv)
+    val favoriteRefs = remember(preferences.favoriteAppsCsv) {
+        viewModel.favoriteRefs(preferences.favoriteAppsCsv)
     }
+    val desktopItems = remember(activeWorkspace) { viewModel.desktopItems(activeWorkspace) }
 
     // B06 & B07: Only ACTIVE & VISIBLE windows are mounted into Compose UI!
     val mountedWindows = remember(windows) {
@@ -453,13 +460,8 @@ fun DesktopShellScreen(
                     (layoutMode == WindowLayoutMode.SIDE_BY_SIDE || layoutMode == WindowLayoutMode.FOUR_GRID)
 
                 if (preferences.showDesktopIcons && !hideShortcutsForTiling) {
-                    // Two-column icon grid like the design prototype: the workspace's own shortcuts first,
-                    // then the remaining built-in tools, so every tool is one tap away from the desktop.
-                    val gridShortcuts = remember(desktopShortcuts) {
-                        desktopShortcuts + InternalAppType.entries.filter {
-                            it != InternalAppType.CUSTOM_WEB_APP && it !in desktopShortcuts
-                        }
-                    }
+                    // Two-column icon grid like the design prototype. Each desktop has its own icons:
+                    // built-in tools and Android apps the user added (long-press an icon for options).
                     val tileW = if (preferences.compactShortcutGrid) 76.dp else 84.dp
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
@@ -470,13 +472,21 @@ fun DesktopShellScreen(
                         verticalArrangement = Arrangement.spacedBy(if (preferences.compactShortcutGrid) 4.dp else 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        items(gridShortcuts) { appType ->
-                            DesktopShortcutTile(
-                                label = appType.defaultTitle,
-                                icon = appIconFor(appType),
+                        items(desktopItems, key = { it.key }) { ref ->
+                            DesktopAppTile(
+                                ref = ref,
+                                label = viewModel.labelFor(ref),
+                                installedApps = installedApps,
                                 iconSizeDp = preferences.shortcutIconSizeDp,
-                                onClick = { viewModel.openWindow(appType) }
+                                isFavorite = favoriteRefs.any { it.key == ref.key },
+                                onOpen = { viewModel.launchApp(ref) },
+                                onOpenFullScreen = { viewModel.launchApp(ref, popup = false) },
+                                onToggleFavorite = { viewModel.toggleFavorite(ref) },
+                                onRemove = { viewModel.removeFromDesktop(ref) }
                             )
+                        }
+                        item(key = "add_app_tile") {
+                            DesktopAddTile(iconSizeDp = preferences.shortcutIconSizeDp) { showAddAppDialog = true }
                         }
                     }
                 }
@@ -513,6 +523,18 @@ fun DesktopShellScreen(
                             viewModel.refreshWorkspaceSnapshots()
                             showWorkspaceSwitcher = true
                         }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Add apps to this desktop") },
+                        onClick = { showDesktopContextMenu = false; showAddAppDialog = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("New desktop") },
+                        onClick = { showDesktopContextMenu = false; viewModel.createDesktop() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Default apps") },
+                        onClick = { showDesktopContextMenu = false; showDefaultApps = true }
                     )
                     DropdownMenuItem(
                         text = { Text("Desktop Settings") },
@@ -608,7 +630,7 @@ fun DesktopShellScreen(
                                     integrationManager = viewModel.integrationManager,
                                     onPayloadChange = { t -> viewModel.updateWindowPayload(win.id, t) },
                                     onRequestAuthorizeFolder = onRequestAuthorizeFolder,
-                                    onOpenInViewer = { uri, name, mime -> viewModel.openFileInViewer(uri, name, mime) },
+                                    onOpenInViewer = { uri, name, mime -> viewModel.openFileWithDefault(uri, name, mime) },
                                     onOpenInEditor = { uri, name -> viewModel.openFileInEditor(uri, name) },
                                     onStatusMessage = { viewModel.pushNotification(it) }
                                 )
@@ -707,7 +729,9 @@ fun DesktopShellScreen(
                                     onSelectWorkspace = { viewModel.switchWorkspace(it) },
                                     onCreateWorkspace = { name, desc -> viewModel.createWorkspace(name, desc) },
                                     onDeleteWorkspace = { viewModel.deleteWorkspace(it) },
-                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                    onStatusMessage = { viewModel.pushNotification(it) },
+                                    onOpenDefaultApps = { showDefaultApps = true },
+                                    onOpenAddApps = { showAddAppDialog = true }
                                 )
                             }
                         }
@@ -720,7 +744,13 @@ fun DesktopShellScreen(
                         deskWidthDp = deskW,
                         deskHeightDp = deskH,
                         recentApps = recentApps,
-                        favoriteApps = favoriteApps,
+                        favoriteApps = favoriteRefs,
+                        onLaunchApp = { ref ->
+                            viewModel.launchApp(ref)
+                            showStartMenu = false
+                        },
+                        onToggleFavorite = { viewModel.toggleFavorite(it) },
+                        onAddToDesktop = { viewModel.addToDesktop(it) },
                         notes = allNotes,
                         documents = allDocuments,
                         installedApps = installedApps,
@@ -737,13 +767,8 @@ fun DesktopShellScreen(
                             viewModel.openSavedNote(note)
                             showStartMenu = false
                         },
-                        onLaunchInstalledApp = { pkg ->
-                            val res = viewModel.integrationManager.launchInstalledApp(pkg, ExternalLaunchMode.STANDARD)
-                            viewModel.pushNotification(res.message)
-                            showStartMenu = false
-                        },
                         onOpenFile = { uri, name, mime ->
-                            viewModel.openFileInViewer(uri, name, mime)
+                            viewModel.openFileWithDefault(uri, name, mime)
                             showStartMenu = false
                         },
                         iconProvider = ::appIconFor,
@@ -831,6 +856,8 @@ fun DesktopShellScreen(
                         viewModel.refreshWorkspaceSnapshots()
                         showWorkspaceSwitcher = true
                     },
+                    onPreviousDesktop = { viewModel.switchDesktopBy(-1) },
+                    onNextDesktop = { viewModel.switchDesktopBy(1) },
                     onToggleNotificationPanel = {
                         showNotifications = !showNotifications
                         showStartMenu = false
@@ -844,7 +871,36 @@ fun DesktopShellScreen(
                 activeWorkspaceId = preferences.activeWorkspaceId,
                 snapshots = workspaceSnapshots,
                 onSelectWorkspace = { viewModel.switchWorkspace(it) },
+                onCreateDesktop = {
+                    viewModel.createDesktop()
+                    showWorkspaceSwitcher = false
+                },
                 onDismiss = { showWorkspaceSwitcher = false }
+            )
+        }
+
+        if (showAddAppDialog) {
+            AddAppToDesktopDialog(
+                installedApps = installedApps,
+                onDesktop = desktopItems,
+                labelFor = { viewModel.labelFor(it) },
+                onAdd = { viewModel.addToDesktop(it) },
+                onRemove = { viewModel.removeFromDesktop(it) },
+                onDismiss = { showAddAppDialog = false }
+            )
+        }
+
+        if (showDefaultApps) {
+            DefaultAppsDialog(
+                handlers = remember(preferences.defaultHandlersRaw) { viewModel.defaultHandlers() },
+                appsFor = { category ->
+                    if (category == FileCategory.FOLDER) installedApps.map { it.packageName to it.label }
+                    else viewModel.integrationManager.appsThatOpen(category.sampleMime)
+                },
+                androidAppsAsPopup = preferences.androidAppsAsPopup,
+                onSetPopup = { viewModel.setAndroidAppsAsPopup(it) },
+                onSetHandler = { cat, handler -> viewModel.setDefaultHandler(cat, handler) },
+                onDismiss = { showDefaultApps = false }
             )
         }
 
@@ -859,30 +915,80 @@ fun DesktopShellScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DesktopShortcutTile(
+private fun DesktopAppTile(
+    ref: AppRef,
     label: String,
-    icon: ImageVector,
+    installedApps: List<InstalledAppInfo>,
     iconSizeDp: Int,
-    onClick: () -> Unit
+    isFavorite: Boolean,
+    onOpen: () -> Unit,
+    onOpenFullScreen: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onRemove: () -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        DesktopTileFrame(
+            label = label,
+            iconSizeDp = iconSizeDp,
+            onClick = onOpen,
+            onLongClick = { menuOpen = true }
+        ) {
+            AppRefIcon(ref, installedApps, (iconSizeDp * 0.75f).dp, tint = Color(0xFFE2E8F0))
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(if (ref is AppRef.Android) "Open in pop-up view" else "Open") },
+                onClick = { menuOpen = false; onOpen() }
+            )
+            if (ref is AppRef.Android) {
+                DropdownMenuItem(text = { Text("Open full screen") }, onClick = { menuOpen = false; onOpenFullScreen() })
+            }
+            DropdownMenuItem(
+                text = { Text(if (isFavorite) "Remove from Start favourites" else "Add to Start favourites") },
+                onClick = { menuOpen = false; onToggleFavorite() }
+            )
+            DropdownMenuItem(text = { Text("Remove from desktop") }, onClick = { menuOpen = false; onRemove() })
+        }
+    }
+}
+
+@Composable
+private fun DesktopAddTile(iconSizeDp: Int, onClick: () -> Unit) {
+    DesktopTileFrame(label = "Add app", iconSizeDp = iconSizeDp, onClick = onClick, onLongClick = onClick, dashed = true) {
+        Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFFE2E8F0), modifier = Modifier.size((iconSizeDp * 0.75f).dp))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DesktopTileFrame(
+    label: String,
+    iconSizeDp: Int,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    dashed: Boolean = false,
+    icon: @Composable () -> Unit
 ) {
     val boxSize = (iconSizeDp + 18).dp
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "App options")
             .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
                 .size(boxSize)
-                .background(Color(0xFF0F172A).copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+                .background(Color(0xFF0F172A).copy(alpha = if (dashed) 0.25f else 0.55f), RoundedCornerShape(12.dp))
+                .border(1.dp, Color.White.copy(alpha = if (dashed) 0.35f else 0.18f), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = Color(0xFFE2E8F0), modifier = Modifier.size((iconSizeDp * 0.75f).dp))
+            icon()
         }
         Spacer(Modifier.height(5.dp))
         Text(
@@ -895,7 +1001,6 @@ private fun DesktopShortcutTile(
         )
     }
 }
-
 
 /**
  * Decodes a gallery wallpaper at roughly screen resolution. Decoding a 50-200 MP camera photo at full size
