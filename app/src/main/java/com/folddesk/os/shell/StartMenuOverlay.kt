@@ -1,0 +1,319 @@
+package com.folddesk.os.shell
+
+import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.folddesk.os.files.SafFileItem
+import com.folddesk.os.launcher.InstalledAppInfo
+import com.folddesk.os.storage.EditorDocumentEntity
+import com.folddesk.os.storage.NoteEntity
+import com.folddesk.os.windowmanager.InternalAppType
+
+data class UnifiedSearchResults(
+    val tools: List<InternalAppType>,
+    val installedApps: List<InstalledAppInfo>,
+    val notes: List<NoteEntity>,
+    val documents: List<EditorDocumentEntity>,
+    val files: List<SafFileItem>
+)
+
+/**
+ * Pure JVM-testable Start Menu sizing & search helper.
+ */
+object StartMenuPolicy {
+    fun computeAdaptiveBoundsDp(deskWidthDp: Float, deskHeightDp: Float): Pair<Float, Float> {
+        val width = (deskWidthDp - 20f).coerceIn(240f, 380f)
+        val maxHeight = (deskHeightDp - 24f).coerceIn(220f, 480f)
+        return Pair(width, maxHeight)
+    }
+
+    fun filterAll(
+        query: String,
+        installedApps: List<InstalledAppInfo>,
+        notes: List<NoteEntity>,
+        documents: List<EditorDocumentEntity>,
+        files: List<SafFileItem>
+    ): UnifiedSearchResults {
+        val allTools = InternalAppType.entries.filter { it != InternalAppType.CUSTOM_WEB_APP }
+        val q = query.trim()
+        if (q.isEmpty()) {
+            return UnifiedSearchResults(
+                tools = allTools,
+                installedApps = emptyList(),
+                notes = emptyList(),
+                documents = documents.take(4),
+                files = emptyList()
+            )
+        }
+        return UnifiedSearchResults(
+            tools = allTools.filter { it.defaultTitle.contains(q, ignoreCase = true) },
+            installedApps = installedApps.filter {
+                it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
+            }.take(6),
+            notes = notes.filter {
+                it.title.contains(q, ignoreCase = true) || it.content.contains(q, ignoreCase = true)
+            }.take(5),
+            documents = documents.filter {
+                it.title.contains(q, ignoreCase = true) || it.content.contains(q, ignoreCase = true)
+            }.take(5),
+            files = files.filter { it.name.contains(q, ignoreCase = true) }.take(6)
+        )
+    }
+}
+
+@Composable
+fun StartMenuOverlay(
+    deskWidthDp: Float,
+    deskHeightDp: Float,
+    recentApps: List<InternalAppType>,
+    favoriteApps: List<InternalAppType>,
+    notes: List<NoteEntity>,
+    documents: List<EditorDocumentEntity>,
+    installedApps: List<InstalledAppInfo>,
+    onSearchAuthorizedFiles: suspend (String) -> List<SafFileItem>,
+    onOpenTool: (InternalAppType) -> Unit,
+    onOpenDocument: (EditorDocumentEntity) -> Unit,
+    onOpenNote: (NoteEntity) -> Unit,
+    onLaunchInstalledApp: (String) -> Unit,
+    onOpenFile: (Uri, String, String) -> Unit,
+    iconProvider: (InternalAppType) -> ImageVector,
+    modifier: Modifier = Modifier
+) {
+    var query by remember { mutableStateOf("") }
+    var matchedFiles by remember { mutableStateOf<List<SafFileItem>>(emptyList()) }
+
+    LaunchedEffect(query) {
+        matchedFiles = if (query.trim().length >= 2) onSearchAuthorizedFiles(query.trim()) else emptyList()
+    }
+
+    val (menuW, menuMaxH) = StartMenuPolicy.computeAdaptiveBoundsDp(deskWidthDp, deskHeightDp)
+    val results = remember(query, installedApps, notes, documents, matchedFiles) {
+        StartMenuPolicy.filterAll(query, installedApps, notes, documents, matchedFiles)
+    }
+
+    Surface(
+        tonalElevation = 12.dp,
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+            .imePadding()
+            .padding(10.dp)
+            .width(menuW.dp)
+            .heightIn(max = menuMaxH.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search tools, apps, notes, docs, files...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+
+            if (query.isBlank()) {
+                if (favoriteApps.isNotEmpty()) {
+                    Text("Favourites", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(favoriteApps) { app ->
+                            AssistChip(
+                                onClick = { onOpenTool(app) },
+                                label = { Text(app.defaultTitle) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (recentApps.isNotEmpty()) {
+                    Text("Recent Tools", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(recentApps) { app ->
+                            AssistChip(
+                                onClick = { onOpenTool(app) },
+                                label = { Text(app.defaultTitle) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (documents.isNotEmpty()) {
+                    Text("Recent Documents", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(documents.take(5), key = { it.id }) { doc ->
+                            AssistChip(
+                                onClick = { onOpenDocument(doc) },
+                                label = { Text(doc.title, maxLines = 1) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                HorizontalDivider()
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (results.tools.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Internal Applications",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(results.tools) { tool ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenTool(tool) }
+                                .padding(vertical = 8.dp, horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(iconProvider(tool), contentDescription = null, modifier = Modifier.size(20.dp))
+                            Text(tool.defaultTitle, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+
+                if (query.isNotBlank() && results.documents.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Documents",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(results.documents, key = { "doc_${it.id}" }) { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenDocument(doc) }
+                                .padding(vertical = 7.dp, horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(doc.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                if (query.isNotBlank() && results.notes.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Notes",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(results.notes, key = { "note_${it.id}" }) { note ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenNote(note) }
+                                .padding(vertical = 7.dp, horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(note.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                if (query.isNotBlank() && results.files.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Authorised Local Files",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(results.files, key = { "saf_${it.uri}" }) { f ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenFile(f.uri, f.name, f.mimeType) }
+                                .padding(vertical = 7.dp, horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                if (query.isNotBlank() && results.installedApps.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Installed Android Apps",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(results.installedApps, key = { "apk_${it.packageName}" }) { app ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onLaunchInstalledApp(app.packageName) }
+                                .padding(vertical = 7.dp, horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

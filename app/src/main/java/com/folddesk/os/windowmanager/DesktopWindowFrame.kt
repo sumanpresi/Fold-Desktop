@@ -1,0 +1,213 @@
+package com.folddesk.os.windowmanager
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.FilterNone
+import androidx.compose.material.icons.filled.Minimize
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
+
+/**
+ * Renders an ACTIVE or VISIBLE window frame.
+ * Hidden/minimized/suspended windows are unmounted by WindowLifecycleManager (B06 & B07)
+ * rather than translated offscreen with alpha=0.
+ */
+@Composable
+fun DesktopWindowFrame(
+    window: DesktopWindow,
+    isActive: Boolean,
+    isTouchMode: Boolean,
+    onFocus: () -> Unit,
+    onMove: (Float, Float) -> Unit,
+    onMoveEnd: () -> Unit,
+    onResize: (Float, Float) -> Unit,
+    onResizeEnd: () -> Unit,
+    onMinimize: () -> Unit,
+    onToggleMaximize: () -> Unit,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val density = LocalDensity.current
+    val xPx = with(density) { window.rect.x.dp.toPx() }.roundToInt()
+    val yPx = with(density) { window.rect.y.dp.toPx() }.roundToInt()
+
+    val borderColor = if (isActive) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+    }
+
+    // Touch Mode enforces 48x48dp minimum touch targets; Desktop Mode retains compact 32dp controls
+    val buttonSize = if (isTouchMode) 48.dp else 32.dp
+    val titleBarHeight = if (isTouchMode) 50.dp else 38.dp
+    val resizeGripSize = if (isTouchMode) 40.dp else 26.dp
+
+    Surface(
+        modifier = Modifier
+            .offset { IntOffset(xPx, yPx) }
+            .width(window.rect.width.dp)
+            .height(window.rect.height.dp)
+            .zIndex(window.zIndex.toFloat())
+            .shadow(if (isActive) 12.dp else 4.dp, RoundedCornerShape(12.dp))
+            .semantics {
+                contentDescription = "${window.title} window, ${if (isActive) "active" else "visible"}"
+            }
+            .pointerInput(window.id) {
+                detectTapGestures(onPress = {
+                    onFocus()
+                    tryAwaitRelease()
+                })
+            },
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (isActive) 2.dp else 1.dp, borderColor)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Draggable & Double-Tap-to-Maximize Title Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(titleBarHeight)
+                        .background(
+                            if (isActive) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        .pointerInput(window.id) {
+                            detectTapGestures(
+                                onDoubleTap = { onToggleMaximize() },
+                                onTap = { onFocus() }
+                            )
+                        }
+                        .pointerInput(window.id) {
+                            detectDragGestures(
+                                onDragStart = { onFocus() },
+                                onDragEnd = { onMoveEnd() },
+                                onDragCancel = { onMoveEnd() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val dxDp = with(density) { dragAmount.x.toDp().value }
+                                    val dyDp = with(density) { dragAmount.y.toDp().value }
+                                    onMove(dxDp, dyDp)
+                                }
+                            )
+                        }
+                        .padding(start = 12.dp, end = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = window.title,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onMinimize, modifier = Modifier.size(buttonSize)) {
+                            Icon(
+                                imageVector = Icons.Default.Minimize,
+                                contentDescription = "Minimize ${window.title}",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(onClick = onToggleMaximize, modifier = Modifier.size(buttonSize)) {
+                            Icon(
+                                imageVector = if (window.isMaximized) Icons.Default.FilterNone else Icons.Default.CropSquare,
+                                contentDescription = if (window.isMaximized) "Restore ${window.title}" else "Maximize ${window.title}",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(onClick = onClose, modifier = Modifier.size(buttonSize)) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close ${window.title}",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .background(MaterialTheme.colorScheme.surface)
+                ) {
+                    content()
+                }
+            }
+
+            // Enlarged Touch-Friendly Bottom-Right Resize Area
+            if (!window.isMaximized) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(resizeGripSize)
+                        .semantics { contentDescription = "Resize ${window.title}" }
+                        .background(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(topStart = 12.dp)
+                        )
+                        .pointerInput(window.id) {
+                            detectDragGestures(
+                                onDragStart = { onFocus() },
+                                onDragEnd = { onResizeEnd() },
+                                onDragCancel = { onResizeEnd() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val dwDp = with(density) { dragAmount.x.toDp().value }
+                                    val dhDp = with(density) { dragAmount.y.toDp().value }
+                                    onResize(dwDp, dhDp)
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .background(Color.White.copy(alpha = 0.8f), RoundedCornerShape(2.dp))
+                    )
+                }
+            }
+        }
+    }
+}

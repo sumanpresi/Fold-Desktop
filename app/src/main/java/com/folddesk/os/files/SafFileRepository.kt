@@ -1,0 +1,434 @@
+package com.folddesk.os.files
+
+import android.content.Context
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+
+data class SafFileItem(
+    val uri: Uri,
+    val name: String,
+    val isDirectory: Boolean,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val lastModified: Long
+)
+
+data class BoundedReadResult(
+    val text: String,
+    val bytesRead: Int,
+    val truncated: Boolean
+)
+
+data class StreamCopyMetrics(
+    val bytesCopied: Long,
+    val sha256Hex: String
+)
+
+data class VerificationMetrics(
+    val readableBytes: Long,
+    val sha256Hex: String
+)
+
+sealed class FileTransferResult {
+    data class Success(val message: String, val targetName: String, val bytesCopied: Long, val sha256Hex: String) : FileTransferResult()
+    data class PartialSuccess(val warning: String, val targetName: String, val bytesCopied: Long) : FileTransferResult()
+    data class Failure(val error: String) : FileTransferResult()
+}
+
+/**
+ * Pure JVM-testable bounded stream reader and SHA-256 copy/verify engine (fixes B05).
+ */
+object BoundedStreamReader {
+    fun readTextBounded(input: InputStream, maxBytes: Int = 512 * 1024): BoundedReadResult {
+        val safeMax = maxBytes.coerceAtLeast(1)
+        val out = ByteArrayOutputStream(minOf(safeMax, 32 * 1024))
+        val buffer = ByteArray(8192)
+        var total = 0
+        var truncated = false
+
+        while (total < safeMax) {
+            val toRead = minOf(buffer.size, safeMax - total)
+            val n = input.read(buffer, 0, toRead)
+            if (n <= 0) break
+            out.write(buffer, 0, n)
+            total += n
+        }
+        if (total == safeMax) {
+            val extra = input.read()
+            if (extra != -1) truncated = true
+        }
+        return BoundedReadResult(
+            text = out.toString(Charsets.UTF_8.name()),
+            bytesRead = total,
+            truncated = truncated
+        )
+    }
+
+    suspend fun copyStreamWithChecksum(
+        input: InputStream,
+        output: OutputStream,
+        onProgress: ((Long) -> Unit)? = null
+    ): StreamCopyMetrics {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val n = input.read(buffer)
+            if (n <= 0) break
+            output.write(buffer, 0, n)
+            digest.update(buffer, 0, n)
+            total += n
+            onProgress?.invoke(total)
+        }
+        output.flush()
+        return StreamCopyMetrics(total, digest.digest().toHexString())
+    }
+
+    suspend fun verifyStreamChecksum(input: InputStream): VerificationMetrics {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val n = input.read(buffer)
+            if (n <= 0) break
+            digest.update(buffer, 0, n)
+            total += n
+        }
+        return VerificationMetrics(total, digest.digest().toHexString())
+    }
+
+    private fun ByteArray.toHexString(): String =
+        joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Pure JVM-testable transfer verification policy (fixes B05).
+ */
+object FileTransferPolicy {
+    fun resolveUniqueFileName(desiredName: String, existingNames: Set<String>): String {
+        val lowerExisting = existingNames.map { it.lowercase() }.toSet()
+        if (desiredName.lowercase() !in lowerExisting) return desiredName
+
+        val dotIdx = desiredName.lastIndexOf('.')
+        val base = if (dotIdx > 0) desiredName.substring(0, dotIdx) else desiredName
+        val ext = if (dotIdx > 0) desiredName.substring(dotIdx) else ""
+
+        var counter = 1
+        while (counter <= 999) {
+            val candidate = "$base (copy $counter)$ext"
+            if (candidate.lowercase() !in lowerExisting) return candidate
+            counter++
+        }
+        return "${base}_${System.currentTimeMillis()}$ext"
+    }
+
+    /**
+     * Independent verification checks BEFORE any move source deletion is allowed:
+     * 1. Handles unknown source metadata size (expectedSourceBytes <= 0, common on cloud SAF providers).
+     * 2. Detects source modification during transfer (sourcePostModified == true).
+     * 3. Requires independently reopened destination length == bytesCopied AND destination SHA-256 == source SHA-256.
+     */
+    fun verifyDestinationBeforeDelete(
+        expectedSourceBytes: Long,
+        copiedBytes: Long,
+        sourceSha256: String,
+        destReopenedBytes: Long,
+        destSha256: String,
+        sourceModifiedDuringTransfer: Boolean
+    ): String? {
+        if (sourceModifiedDuringTransfer) {
+            return "Source file was modified during transfer. Aborted to protect original data."
+        }
+        if (expectedSourceBytes > 0L && copiedBytes != expectedSourceBytes) {
+            return "Stream length mismatch: wrote $copiedBytes of $expectedSourceBytes expected bytes."
+        }
+        if (destReopenedBytes != copiedBytes) {
+            return "Destination verification failed: reopened file has $destReopenedBytes bytes instead of $copiedBytes."
+        }
+        if (destSha256 != sourceSha256) {
+            return "Destination SHA-256 checksum mismatch. Destination file removed and source kept intact."
+        }
+        return null
+    }
+
+    fun evaluateVerifiedTransfer(
+        isMove: Boolean,
+        copiedBytes: Long,
+        sha256Hex: String,
+        targetName: String,
+        sourceDeleted: Boolean,
+        renamedFromConflict: Boolean
+    ): FileTransferResult {
+        val conflictNote = if (renamedFromConflict) " (saved as '$targetName' to prevent overwrite)" else ""
+        if (!isMove) {
+            return FileTransferResult.Success(
+                message = "Copied & SHA-256 verified '$targetName' ($copiedBytes B)$conflictNote.",
+                targetName = targetName,
+                bytesCopied = copiedBytes,
+                sha256Hex = sha256Hex
+            )
+        }
+        return if (sourceDeleted) {
+            FileTransferResult.Success(
+                message = "Moved & SHA-256 verified '$targetName' ($copiedBytes B)$conflictNote.",
+                targetName = targetName,
+                bytesCopied = copiedBytes,
+                sha256Hex = sha256Hex
+            )
+        } else {
+            FileTransferResult.PartialSuccess(
+                warning = "Verified copy saved as '$targetName' ($copiedBytes B)$conflictNote, but source deletion was declined by the storage provider.",
+                targetName = targetName,
+                bytesCopied = copiedBytes
+            )
+        }
+    }
+}
+
+class SafFileRepository(private val context: Context) {
+
+    fun hasPersistedTreePermission(treeUriString: String?): Boolean {
+        if (treeUriString.isNullOrBlank()) return false
+        val target = runCatching { Uri.parse(treeUriString) }.getOrNull() ?: return false
+        val persisted = context.contentResolver.persistedUriPermissions
+        val hasPerm = persisted.any { it.uri == target && it.isReadPermission }
+        if (!hasPerm) return false
+        val doc = DocumentFile.fromTreeUri(context, target)
+        return doc != null && doc.exists() && doc.isDirectory
+    }
+
+    suspend fun listChildrenFromDocument(doc: DocumentFile): List<SafFileItem> = withContext(Dispatchers.IO) {
+        if (!doc.exists() || !doc.isDirectory) return@withContext emptyList()
+        doc.listFiles().mapNotNull { child ->
+            val name = child.name ?: return@mapNotNull null
+            SafFileItem(
+                uri = child.uri,
+                name = name,
+                isDirectory = child.isDirectory,
+                mimeType = child.type ?: guessMime(name),
+                sizeBytes = child.length(),
+                lastModified = child.lastModified()
+            )
+        }.sortedWith(compareByDescending<SafFileItem> { it.isDirectory }.thenBy { it.name.lowercase() })
+    }
+
+    suspend fun searchAuthorizedFiles(treeUriString: String?, query: String, limit: Int = 25): List<SafFileItem> =
+        withContext(Dispatchers.IO) {
+            if (treeUriString.isNullOrBlank() || query.isBlank()) return@withContext emptyList()
+            val root = DocumentFile.fromTreeUri(context, Uri.parse(treeUriString)) ?: return@withContext emptyList()
+            val results = mutableListOf<SafFileItem>()
+            val queue = ArrayDeque<Pair<DocumentFile, Int>>()
+            queue.add(root to 0)
+            while (queue.isNotEmpty() && results.size < limit) {
+                val (dir, depth) = queue.removeFirst()
+                if (depth > 3) continue
+                for (child in dir.listFiles()) {
+                    val name = child.name ?: continue
+                    if (name.contains(query, ignoreCase = true)) {
+                        results.add(
+                            SafFileItem(
+                                uri = child.uri,
+                                name = name,
+                                isDirectory = child.isDirectory,
+                                mimeType = child.type ?: guessMime(name),
+                                sizeBytes = child.length(),
+                                lastModified = child.lastModified()
+                            )
+                        )
+                        if (results.size >= limit) break
+                    }
+                    if (child.isDirectory && depth < 3) {
+                        queue.add(child to depth + 1)
+                    }
+                }
+            }
+            results
+        }
+
+    fun resolvePathFromRoot(rootDoc: DocumentFile?, segments: List<String>): List<DocumentFile> {
+        if (rootDoc == null || !rootDoc.exists()) return emptyList()
+        val stack = mutableListOf(rootDoc)
+        var current = rootDoc
+        for (segment in segments) {
+            val child = current.findFile(segment)
+            if (child != null && child.isDirectory) {
+                stack.add(child)
+                current = child
+            } else {
+                break
+            }
+        }
+        return stack
+    }
+
+    suspend fun createFolder(parent: DocumentFile, folderName: String): Boolean = withContext(Dispatchers.IO) {
+        val clean = folderName.trim()
+        if (clean.isEmpty()) return@withContext false
+        if (parent.findFile(clean) != null) return@withContext false
+        parent.createDirectory(clean) != null
+    }
+
+    suspend fun renameItem(itemUri: Uri, newName: String): Boolean = withContext(Dispatchers.IO) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return@withContext false
+        val doc = DocumentFile.fromSingleUri(context, itemUri) ?: return@withContext false
+        doc.renameTo(clean)
+    }
+
+    suspend fun deleteItem(itemUri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val doc = DocumentFile.fromSingleUri(context, itemUri) ?: return@withContext false
+        doc.delete()
+    }
+
+    /**
+     * B05 Fix: Verified copy/move with independent destination reopen + SHA-256 verification.
+     * Supports unknown cloud SAF source lengths, source-modification detection, progress reporting,
+     * and safe cancellation. NEVER deletes source unless independent verification passes.
+     */
+    suspend fun transferFileToFolder(
+        sourceItem: SafFileItem,
+        targetFolder: DocumentFile,
+        isMove: Boolean,
+        onProgress: ((bytesCopied: Long, totalBytes: Long) -> Unit)? = null
+    ): FileTransferResult = withContext(Dispatchers.IO) {
+        if (!targetFolder.exists() || !targetFolder.isDirectory) {
+            return@withContext FileTransferResult.Failure("Destination folder is not accessible.")
+        }
+        val sourceDocBefore = DocumentFile.fromSingleUri(context, sourceItem.uri)
+        val initialLastModified = sourceDocBefore?.lastModified() ?: sourceItem.lastModified
+        val expectedSourceBytes = sourceDocBefore?.length()?.takeIf { it > 0L } ?: sourceItem.sizeBytes
+
+        val existingNames = targetFolder.listFiles().mapNotNull { it.name }.toSet()
+        val resolvedName = FileTransferPolicy.resolveUniqueFileName(sourceItem.name, existingNames)
+        val renamedFromConflict = resolvedName != sourceItem.name
+
+        val created = targetFolder.createFile(
+            sourceItem.mimeType.ifBlank { "application/octet-stream" },
+            resolvedName
+        ) ?: return@withContext FileTransferResult.Failure("Could not create destination file '$resolvedName'.")
+
+        // Step 1: Stream source -> destination while computing SHA-256, then flush & close
+        val copyMetrics = try {
+            context.contentResolver.openInputStream(sourceItem.uri)?.use { input ->
+                context.contentResolver.openOutputStream(created.uri)?.use { output ->
+                    BoundedStreamReader.copyStreamWithChecksum(input, output) { bytes ->
+                        onProgress?.invoke(bytes, expectedSourceBytes)
+                    }
+                } ?: run {
+                    runCatching { created.delete() }
+                    return@withContext FileTransferResult.Failure("Could not open destination output stream.")
+                }
+            } ?: run {
+                runCatching { created.delete() }
+                return@withContext FileTransferResult.Failure("Could not open source file for reading.")
+            }
+        } catch (ce: CancellationException) {
+            runCatching { created.delete() }
+            throw ce
+        } catch (e: Exception) {
+            runCatching { created.delete() }
+            return@withContext FileTransferResult.Failure("Transfer failed: ${e.message ?: "I/O error"}")
+        }
+
+        // Step 2: Independently reopen destination stream and compute readable length + SHA-256
+        val destVerification = try {
+            context.contentResolver.openInputStream(created.uri)?.use { verifyStream ->
+                BoundedStreamReader.verifyStreamChecksum(verifyStream)
+            } ?: run {
+                runCatching { created.delete() }
+                return@withContext FileTransferResult.Failure("Could not reopen destination file to verify integrity.")
+            }
+        } catch (ce: CancellationException) {
+            runCatching { created.delete() }
+            throw ce
+        } catch (e: Exception) {
+            runCatching { created.delete() }
+            return@withContext FileTransferResult.Failure("Destination verification read failed: ${e.message}")
+        }
+
+        // Step 3: Check whether source was modified mid-transfer (when metadata is supported)
+        val postLastModified = runCatching {
+            DocumentFile.fromSingleUri(context, sourceItem.uri)?.lastModified() ?: initialLastModified
+        }.getOrDefault(initialLastModified)
+        val sourceModified = initialLastModified > 0L && postLastModified > 0L && postLastModified != initialLastModified
+
+        val verifyError = FileTransferPolicy.verifyDestinationBeforeDelete(
+            expectedSourceBytes = expectedSourceBytes,
+            copiedBytes = copyMetrics.bytesCopied,
+            sourceSha256 = copyMetrics.sha256Hex,
+            destReopenedBytes = destVerification.readableBytes,
+            destSha256 = destVerification.sha256Hex,
+            sourceModifiedDuringTransfer = sourceModified
+        )
+
+        if (verifyError != null) {
+            runCatching { created.delete() }
+            return@withContext FileTransferResult.Failure(verifyError)
+        }
+
+        // Step 4: Only AFTER verified SHA-256 match, attempt source delete for Move
+        val sourceDeleted = if (isMove) {
+            runCatching {
+                DocumentFile.fromSingleUri(context, sourceItem.uri)?.delete() ?: false
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+
+        FileTransferPolicy.evaluateVerifiedTransfer(
+            isMove = isMove,
+            copiedBytes = copyMetrics.bytesCopied,
+            sha256Hex = destVerification.sha256Hex,
+            targetName = resolvedName,
+            sourceDeleted = sourceDeleted,
+            renamedFromConflict = renamedFromConflict
+        )
+    }
+
+    suspend fun readTextFileBounded(uri: Uri, maxBytes: Int = 512 * 1024): BoundedReadResult =
+        withContext(Dispatchers.IO) {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BoundedStreamReader.readTextBounded(stream, maxBytes)
+            } ?: BoundedReadResult("", 0, false)
+        }
+
+    suspend fun writeTextFile(uri: Uri, content: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: return@withContext false
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun guessMime(name: String): String {
+        val lower = name.lowercase()
+        return when {
+            lower.endsWith(".pdf") -> "application/pdf"
+            lower.endsWith(".md") -> "text/markdown"
+            lower.endsWith(".csv") -> "text/csv"
+            lower.endsWith(".txt") || lower.endsWith(".log") || lower.endsWith(".json") -> "text/plain"
+            lower.endsWith(".png") -> "image/png"
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+            lower.endsWith(".webp") -> "image/webp"
+            lower.endsWith(".docx") -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            lower.endsWith(".xlsx") -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            lower.endsWith(".pptx") -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            else -> "application/octet-stream"
+        }
+    }
+}

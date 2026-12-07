@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="database" path="folddesk_os.db" />
+    <exclude domain="database" path="folddesk_os.db-wal" />
+    <exclude domain="database" path="folddesk_os.db-shm" />
+    <exclude domain="sharedpref" path="folddesk_secure_prefs.xml" />
+    <exclude domain="file" path="documents/" />
+    <exclude domain="file" path="datastore/" />
+</full-backup-content>

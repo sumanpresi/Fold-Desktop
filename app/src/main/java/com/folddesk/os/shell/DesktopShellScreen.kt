@@ -1,0 +1,869 @@
+package com.folddesk.os.shell
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.BatteryManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.ViewColumn
+import androidx.compose.material.icons.filled.WebAsset
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.folddesk.os.androidintegration.ExternalLaunchMode
+import com.folddesk.os.apps.BrowserWindow
+import com.folddesk.os.apps.CalculatorWindow
+import com.folddesk.os.apps.CalendarWindow
+import com.folddesk.os.apps.ClipboardWindow
+import com.folddesk.os.apps.NotesWindow
+import com.folddesk.os.apps.ScratchpadWindow
+import com.folddesk.os.apps.TasksWindow
+import com.folddesk.os.apps.TextEditorWindow
+import com.folddesk.os.files.FileManagerWindow
+import com.folddesk.os.foldable.ScreenFormFactor
+import com.folddesk.os.launcher.AppLauncherWindow
+import com.folddesk.os.settings.SettingsWindow
+import com.folddesk.os.taskbar.DesktopTaskbar
+import com.folddesk.os.ui.theme.ThemeMode
+import com.folddesk.os.viewer.DocumentViewerWindow
+import com.folddesk.os.webapps.WebAppManagerWindow
+import com.folddesk.os.windowmanager.DesktopWindowFrame
+import com.folddesk.os.windowmanager.InputUiMode
+import com.folddesk.os.windowmanager.InternalAppType
+import com.folddesk.os.windowmanager.WindowLayoutMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun DesktopShellScreen(
+    viewModel: FoldDeskViewModel,
+    onRequestAuthorizeFolder: () -> Unit,
+    onRequestPickFileForViewer: () -> Unit,
+    onRequestExportDocument: (String, String) -> Unit,
+    onRequestPickWallpaper: () -> Unit
+) {
+    val context = LocalContext.current
+    val baseDensity = LocalDensity.current
+    val preferences by viewModel.preferences.collectAsState()
+    val workspaces by viewModel.workspaces.collectAsState()
+    val workspaceSnapshots by viewModel.workspaceSnapshots.collectAsState()
+    val windows by viewModel.windows.collectAsState()
+    val layoutMode by viewModel.layoutMode.collectAsState()
+    val activePage by viewModel.activePage.collectAsState()
+    val totalPages by viewModel.totalPages.collectAsState()
+    val snapPreview by viewModel.snapPreview.collectAsState()
+    val displayState by viewModel.displayState.collectAsState()
+    val recentApps by viewModel.recentApps.collectAsState()
+    val notifications by viewModel.notifications.collectAsState()
+    val allNotes by viewModel.allNotes.collectAsState()
+    val allDocuments by viewModel.allDocuments.collectAsState()
+    val installedApps by viewModel.installedApps.collectAsState()
+
+    var showStartMenu by remember { mutableStateOf(false) }
+    var showNotifications by remember { mutableStateOf(false) }
+    var showDesktopContextMenu by remember { mutableStateOf(false) }
+    var showWorkspaceSwitcher by remember { mutableStateOf(false) }
+    var showWindowOverview by remember { mutableStateOf(false) }
+    var taskbarRevealed by remember { mutableStateOf(true) }
+
+    var timeLabel by remember { mutableStateOf("") }
+    var dateLabel by remember { mutableStateOf("") }
+    var batteryPct by remember { mutableIntStateOf(100) }
+    var isCharging by remember { mutableStateOf(false) }
+    var customWallpaperBmp by remember { mutableStateOf<Bitmap?>(null) }
+
+    val effectiveInputMode = displayState.resolveEffectiveInputMode(preferences.inputUiMode)
+    val isTouchMode = effectiveInputMode == InputUiMode.TOUCH
+    val compactScreen = displayState.formFactor == ScreenFormFactor.COVER_COMPACT
+
+    // Apply user-configured UI & font scaling across the entire workspace
+    val scaledDensity = remember(baseDensity, preferences.uiScale) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * preferences.uiScale.coerceIn(0.85f, 1.35f)
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val dateFmt = SimpleDateFormat("dd MMM", Locale.getDefault())
+        while (true) {
+            val now = Date()
+            timeLabel = timeFmt.format(now)
+            dateLabel = dateFmt.format(now)
+            val batteryStatus = readBatteryInfo(context)
+            batteryPct = batteryStatus.first
+            isCharging = batteryStatus.second
+            delay(15_000)
+        }
+    }
+
+    LaunchedEffect(preferences.customWallpaperUri) {
+        customWallpaperBmp = preferences.customWallpaperUri?.let { uriStr ->
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
+                        BitmapFactory.decodeStream(it)
+                    }
+                }.getOrNull()
+            }
+        }
+    }
+
+    val activeWorkspace = workspaces.find { it.id == preferences.activeWorkspaceId }
+    val desktopShortcuts = remember(activeWorkspace) {
+        viewModel.workspaceManager.parseShortcuts(activeWorkspace)
+    }
+    val pinnedApps = remember(preferences.pinnedTaskbarAppsCsv) {
+        viewModel.parsePinnedApps(preferences.pinnedTaskbarAppsCsv)
+    }
+    val favoriteApps = remember(preferences.favoriteAppsCsv) {
+        viewModel.parsePinnedApps(preferences.favoriteAppsCsv)
+    }
+
+    // B06 & B07: Only ACTIVE & VISIBLE windows are mounted into Compose UI!
+    val mountedWindows = remember(windows) {
+        viewModel.lifecycleManager.getMountedWindows(windows)
+    }
+
+    val wallpaperBrush = remember(preferences.wallpaperPreset) {
+        when (preferences.wallpaperPreset) {
+            "ocean_blue" -> Brush.linearGradient(listOf(Color(0xFF0C2D48), Color(0xFF145DA0), Color(0xFF0F172A)))
+            "forest_dusk" -> Brush.linearGradient(listOf(Color(0xFF0B2B26), Color(0xFF1E4D3B), Color(0xFF0F1F1C)))
+            else -> Brush.linearGradient(listOf(Color(0xFF0F172A), Color(0xFF1E3A5F), Color(0xFF132238)))
+        }
+    }
+
+    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when {
+                        keyEvent.key == Key.Escape -> {
+                            showStartMenu = false
+                            showNotifications = false
+                            showDesktopContextMenu = false
+                            showWorkspaceSwitcher = false
+                            showWindowOverview = false
+                            true
+                        }
+                        keyEvent.isCtrlPressed && keyEvent.key == Key.N -> {
+                            viewModel.openWindow(InternalAppType.NOTES)
+                            true
+                        }
+                        keyEvent.isCtrlPressed && keyEvent.key == Key.S -> {
+                            viewModel.triggerSaveActiveWindow()
+                            true
+                        }
+                        keyEvent.isCtrlPressed && keyEvent.key == Key.W -> {
+                            viewModel.closeActiveWindow()
+                            true
+                        }
+                        keyEvent.isCtrlPressed && keyEvent.key == Key.Tab -> {
+                            viewModel.cycleWindows()
+                            true
+                        }
+                        keyEvent.isCtrlPressed && keyEvent.key == Key.F -> {
+                            showStartMenu = true
+                            true
+                        }
+                        keyEvent.isCtrlPressed && keyEvent.key == Key.PageUp -> {
+                            viewModel.previousPage()
+                            true
+                        }
+                        keyEvent.isCtrlPressed && keyEvent.key == Key.PageDown -> {
+                            viewModel.nextPage()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+        ) {
+            // Top Desktop Bar
+            val topBtnSize = if (isTouchMode) 48.dp else 36.dp
+            Surface(
+                tonalElevation = 4.dp,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                modifier = Modifier.fillMaxWidth().height(if (isTouchMode) 52.dp else 44.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = if (compactScreen) 4.dp else 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (compactScreen) "FoldDesk" else "FoldDesk OS",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
+                    if (totalPages > 1) {
+                        Spacer(Modifier.width(4.dp))
+                        IconButton(
+                            onClick = { viewModel.previousPage() },
+                            enabled = activePage > 0,
+                            modifier = Modifier.size(topBtnSize)
+                        ) {
+                            Icon(Icons.Default.ChevronLeft, contentDescription = "Previous page")
+                        }
+                        Text(
+                            text = "${activePage + 1}/$totalPages",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        IconButton(
+                            onClick = { viewModel.nextPage() },
+                            enabled = activePage < totalPages - 1,
+                            modifier = Modifier.size(topBtnSize)
+                        ) {
+                            Icon(Icons.Default.ChevronRight, contentDescription = "Next page")
+                        }
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    IconButton(
+                        onClick = { viewModel.arrangeLayout(WindowLayoutMode.SIDE_BY_SIDE) },
+                        modifier = Modifier.size(topBtnSize)
+                    ) {
+                        Icon(Icons.Default.ViewColumn, contentDescription = "Side-by-side layout")
+                    }
+                    IconButton(
+                        onClick = { viewModel.arrangeLayout(WindowLayoutMode.FOUR_GRID) },
+                        modifier = Modifier.size(topBtnSize)
+                    ) {
+                        Icon(Icons.Default.GridView, contentDescription = "Adaptive grid layout")
+                    }
+                    IconButton(
+                        onClick = { viewModel.arrangeLayout(WindowLayoutMode.CASCADE) },
+                        modifier = Modifier.size(topBtnSize)
+                    ) {
+                        Icon(Icons.Default.Layers, contentDescription = "Cascade layout")
+                    }
+                    IconButton(
+                        onClick = { showWindowOverview = true },
+                        modifier = Modifier.size(topBtnSize)
+                    ) {
+                        Icon(Icons.Default.ViewAgenda, contentDescription = "Window overview")
+                    }
+                    IconButton(
+                        onClick = {
+                            val next = if (preferences.themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
+                            viewModel.setThemeMode(next)
+                        },
+                        modifier = Modifier.size(topBtnSize)
+                    ) {
+                        Icon(
+                            imageVector = if (preferences.themeMode == ThemeMode.DARK) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            contentDescription = "Toggle light or dark mode"
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.setImmersiveMode(!preferences.immersiveMode) },
+                        modifier = Modifier.size(topBtnSize)
+                    ) {
+                        Icon(
+                            imageVector = if (preferences.immersiveMode) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                            contentDescription = "Toggle immersive full-screen"
+                        )
+                    }
+                }
+            }
+
+            // Main Desktop Canvas
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(wallpaperBrush)
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.buttons.isSecondaryPressed) {
+                                    showDesktopContextMenu = true
+                                }
+                            }
+                        }
+                    }
+                    .combinedClickable(
+                        onClick = {
+                            showStartMenu = false
+                            showNotifications = false
+                            if (preferences.autoHideTaskbar) taskbarRevealed = !taskbarRevealed
+                        },
+                        onLongClick = { showDesktopContextMenu = true }
+                    )
+            ) {
+                val deskW = maxWidth.value
+                val deskH = maxHeight.value
+                LaunchedEffect(deskW, deskH) {
+                    viewModel.updateDeskAreaDp(deskW, deskH)
+                }
+
+                customWallpaperBmp?.let { bmp ->
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "Desktop Wallpaper",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Desktop Shortcuts (auto-hide while tiled windows are active when enabled)
+                val hideShortcutsForTiling = preferences.autoHideShortcutsWhenTiled &&
+                    mountedWindows.isNotEmpty() &&
+                    (layoutMode == WindowLayoutMode.SIDE_BY_SIDE || layoutMode == WindowLayoutMode.FOUR_GRID)
+
+                if (preferences.showDesktopIcons && !hideShortcutsForTiling) {
+                    val tileMin = if (preferences.compactShortcutGrid) 72.dp else 88.dp
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = tileMin),
+                        modifier = Modifier
+                            .width(if (deskW >= 600f) 280.dp else 180.dp)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (preferences.compactShortcutGrid) 6.dp else 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (preferences.compactShortcutGrid) 6.dp else 10.dp)
+                    ) {
+                        items(desktopShortcuts) { appType ->
+                            DesktopShortcutTile(
+                                label = appType.defaultTitle,
+                                icon = iconForAppType(appType),
+                                iconSizeDp = preferences.shortcutIconSizeDp,
+                                onClick = { viewModel.openWindow(appType) }
+                            )
+                        }
+                    }
+                }
+
+                // Right-Click / Long-Press Context Menu
+                DropdownMenu(
+                    expanded = showDesktopContextMenu,
+                    onDismissRequest = { showDesktopContextMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("New Note Window (Ctrl+N)") },
+                        onClick = { showDesktopContextMenu = false; viewModel.openWindow(InternalAppType.NOTES) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Arrange Side-by-Side") },
+                        onClick = { showDesktopContextMenu = false; viewModel.arrangeLayout(WindowLayoutMode.SIDE_BY_SIDE) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Arrange Adaptive Grid") },
+                        onClick = { showDesktopContextMenu = false; viewModel.arrangeLayout(WindowLayoutMode.FOUR_GRID) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Cascade Windows") },
+                        onClick = { showDesktopContextMenu = false; viewModel.arrangeLayout(WindowLayoutMode.CASCADE) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Window Overview") },
+                        onClick = { showDesktopContextMenu = false; showWindowOverview = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Switch Workspace") },
+                        onClick = {
+                            showDesktopContextMenu = false
+                            viewModel.refreshWorkspaceSnapshots()
+                            showWorkspaceSwitcher = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Desktop Settings") },
+                        onClick = { showDesktopContextMenu = false; viewModel.openWindow(InternalAppType.SETTINGS) }
+                    )
+                }
+
+                // Adjustable Split-Screen Divider when 2 windows are tiled side-by-side on a flat screen
+                val hinge = displayState.hingeGeometryDp
+                val showSplitDivider = (hinge == null || !hinge.isSeparating) &&
+                    (layoutMode == WindowLayoutMode.SIDE_BY_SIDE || layoutMode == WindowLayoutMode.FOUR_GRID) &&
+                    mountedWindows.size == 2 &&
+                    deskW >= 500f
+
+                if (showSplitDivider) {
+                    val leftWin = mountedWindows.minByOrNull { it.rect.x }!!
+                    val dividerXDp = leftWin.rect.x + leftWin.rect.width
+                    val dividerXPx = with(LocalDensity.current) { dividerXDp.dp.toPx() }.roundToInt()
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(dividerXPx - 4, 8) }
+                            .width(12.dp)
+                            .height((deskH - 16f).coerceAtLeast(40f).dp)
+                            .zIndex(8500f)
+                            .semantics { contentDescription = "Resize split screen divider" }
+                            .background(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                RoundedCornerShape(6.dp)
+                            )
+                            .pointerInput(deskW) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = { viewModel.finishSplitRatioAdjust() },
+                                    onDragCancel = { viewModel.finishSplitRatioAdjust() },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val dxDp = dragAmount / density
+                                        val deltaRatio = dxDp / deskW.coerceAtLeast(1f)
+                                        viewModel.updateSplitRatio(viewModel.splitRatio.value + deltaRatio)
+                                    }
+                                )
+                            }
+                    )
+                }
+
+                // Snap Preview Overlay while Dragging Near Edges
+                snapPreview?.let { preview ->
+                    val px = with(LocalDensity.current) { preview.rect.x.dp.toPx() }.roundToInt()
+                    val py = with(LocalDensity.current) { preview.rect.y.dp.toPx() }.roundToInt()
+                    Surface(
+                        modifier = Modifier
+                            .offset { IntOffset(px, py) }
+                            .width(preview.rect.width.dp)
+                            .height(preview.rect.height.dp)
+                            .zIndex(9200f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = preview.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                // B06 & B07 Fix: Mount ONLY ACTIVE & VISIBLE windows with stable key(win.id)!
+                val activeId = viewModel.activeWindowId()
+                mountedWindows.forEach { win ->
+                    key(win.id) {
+                        DesktopWindowFrame(
+                            window = win,
+                            isActive = win.id == activeId,
+                            isTouchMode = isTouchMode,
+                            onFocus = { viewModel.focusWindow(win.id) },
+                            onMove = { dx, dy -> viewModel.moveWindow(win.id, dx, dy) },
+                            onMoveEnd = { viewModel.finishMoveWindow(win.id) },
+                            onResize = { dw, dh -> viewModel.resizeWindow(win.id, dw, dh) },
+                            onResizeEnd = { viewModel.finishResizeWindow(win.id) },
+                            onMinimize = { viewModel.minimizeWindow(win.id) },
+                            onToggleMaximize = { viewModel.toggleMaximizeWindow(win.id) },
+                            onClose = { viewModel.closeWindow(win.id) }
+                        ) {
+                            when (win.appType) {
+                                InternalAppType.FILE_MANAGER -> FileManagerWindow(
+                                    authorizedTreeUri = preferences.safTreeUri,
+                                    payload = win.payload,
+                                    fileRepository = viewModel.fileRepository,
+                                    integrationManager = viewModel.integrationManager,
+                                    onPayloadChange = { t -> viewModel.updateWindowPayload(win.id, t) },
+                                    onRequestAuthorizeFolder = onRequestAuthorizeFolder,
+                                    onOpenInViewer = { uri, name, mime -> viewModel.openFileInViewer(uri, name, mime) },
+                                    onOpenInEditor = { uri, name -> viewModel.openFileInEditor(uri, name) },
+                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                )
+                                InternalAppType.DOCUMENT_VIEWER -> DocumentViewerWindow(
+                                    payload = win.payload,
+                                    fileRepository = viewModel.fileRepository,
+                                    integrationManager = viewModel.integrationManager,
+                                    onPayloadChange = { t -> viewModel.updateWindowPayload(win.id, t) },
+                                    onRequestPickFile = onRequestPickFileForViewer,
+                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                )
+                                InternalAppType.TEXT_EDITOR -> TextEditorWindow(
+                                    windowId = win.id,
+                                    payload = win.payload,
+                                    dao = viewModel.database.editorDocumentDao(),
+                                    saveCoordinator = viewModel.editorSaveCoordinator,
+                                    fileRepository = viewModel.fileRepository,
+                                    integrationManager = viewModel.integrationManager,
+                                    saveSignal = viewModel.saveSignal,
+                                    onPersistAtomically = { doc, expRev, gen ->
+                                        viewModel.persistEditorDraftAtomically(doc, expRev, gen)
+                                    },
+                                    onLaunchBackgroundFlush = { doc, expRev, gen ->
+                                        viewModel.launchEditorBackgroundFlush(doc, expRev, gen)
+                                    },
+                                    onPayloadChange = { t -> viewModel.updateWindowPayload(win.id, t) },
+                                    onExportDocument = onRequestExportDocument,
+                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                )
+                                InternalAppType.WEB_BROWSER,
+                                InternalAppType.CUSTOM_WEB_APP -> BrowserWindow(
+                                    payload = win.payload,
+                                    isWindowVisible = true,
+                                    browserDao = viewModel.database.browserDao(),
+                                    securityManager = viewModel.securityManager,
+                                    integrationManager = viewModel.integrationManager,
+                                    onPayloadChange = { t -> viewModel.updateWindowPayload(win.id, t) },
+                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                )
+                                InternalAppType.CALCULATOR -> CalculatorWindow(
+                                    payload = win.payload,
+                                    onPayloadChange = { t -> viewModel.updateWindowPayload(win.id, t) },
+                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                )
+                                InternalAppType.NOTES -> NotesWindow(
+                                    windowId = win.id,
+                                    payload = win.payload,
+                                    noteDao = viewModel.database.noteDao(),
+                                    saveSignal = viewModel.saveSignal,
+                                    onPersistNoteConfirmed = { note -> viewModel.persistNoteConfirmed(note) },
+                                    onPersistNoteBackground = { note -> viewModel.persistNoteBackground(note) },
+                                    onPayloadChange = { t -> viewModel.updateWindowPayload(win.id, t) },
+                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                )
+                                InternalAppType.TASKS -> TasksWindow(viewModel.database.taskDao())
+                                InternalAppType.CALENDAR -> CalendarWindow(viewModel.database.calendarEventDao())
+                                InternalAppType.CLIPBOARD -> ClipboardWindow(
+                                    clipboardDao = viewModel.database.clipboardDao(),
+                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                )
+                                InternalAppType.SCRATCHPAD -> ScratchpadWindow(
+                                    payload = win.payload,
+                                    onPayloadChange = { t -> viewModel.updateWindowPayload(win.id, t) }
+                                )
+                                InternalAppType.APP_LAUNCHER -> AppLauncherWindow(
+                                    repository = viewModel.appLauncherRepository,
+                                    integrationManager = viewModel.integrationManager,
+                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                )
+                                InternalAppType.WEB_APP_MANAGER -> WebAppManagerWindow(
+                                    repository = viewModel.webAppRepository,
+                                    securityManager = viewModel.securityManager,
+                                    integrationManager = viewModel.integrationManager,
+                                    onLaunchWebAppWindow = { app -> viewModel.openCustomWebApp(app) },
+                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                )
+                                InternalAppType.SETTINGS -> SettingsWindow(
+                                    preferences = preferences,
+                                    displayState = displayState,
+                                    workspaces = workspaces,
+                                    pinnedApps = pinnedApps,
+                                    securityManager = viewModel.securityManager,
+                                    integrationManager = viewModel.integrationManager,
+                                    onSetThemeMode = { viewModel.setThemeMode(it) },
+                                    onSetWallpaperPreset = { viewModel.setWallpaperPreset(it) },
+                                    onPickCustomWallpaper = onRequestPickWallpaper,
+                                    onSetImmersiveMode = { viewModel.setImmersiveMode(it) },
+                                    onSetShowDesktopIcons = { viewModel.setShowDesktopIcons(it) },
+                                    onSetAutoHideShortcuts = { viewModel.setAutoHideShortcuts(it) },
+                                    onSetCompactShortcuts = { viewModel.setCompactShortcuts(it) },
+                                    onSetShortcutIconSize = { viewModel.setShortcutIconSize(it) },
+                                    onSetInputUiMode = { viewModel.setInputUiMode(it) },
+                                    onSetUiScale = { viewModel.setUiScale(it) },
+                                    onSetAutoHideTaskbar = { viewModel.setAutoHideTaskbar(it) },
+                                    onTogglePinnedApp = { viewModel.togglePinnedTaskbarApp(it) },
+                                    onSelectWorkspace = { viewModel.switchWorkspace(it) },
+                                    onCreateWorkspace = { name, desc -> viewModel.createWorkspace(name, desc) },
+                                    onDeleteWorkspace = { viewModel.deleteWorkspace(it) },
+                                    onStatusMessage = { viewModel.pushNotification(it) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Adaptive Start Menu Overlay (Unified Search + IME-safe)
+                if (showStartMenu) {
+                    StartMenuOverlay(
+                        deskWidthDp = deskW,
+                        deskHeightDp = deskH,
+                        recentApps = recentApps,
+                        favoriteApps = favoriteApps,
+                        notes = allNotes,
+                        documents = allDocuments,
+                        installedApps = installedApps,
+                        onSearchAuthorizedFiles = { q -> viewModel.searchAuthorizedFiles(q) },
+                        onOpenTool = { app ->
+                            viewModel.openWindow(app)
+                            showStartMenu = false
+                        },
+                        onOpenDocument = { doc ->
+                            viewModel.openSavedDocument(doc)
+                            showStartMenu = false
+                        },
+                        onOpenNote = { note ->
+                            viewModel.openSavedNote(note)
+                            showStartMenu = false
+                        },
+                        onLaunchInstalledApp = { pkg ->
+                            val res = viewModel.integrationManager.launchInstalledApp(pkg, ExternalLaunchMode.STANDARD)
+                            viewModel.pushNotification(res.message)
+                            showStartMenu = false
+                        },
+                        onOpenFile = { uri, name, mime ->
+                            viewModel.openFileInViewer(uri, name, mime)
+                            showStartMenu = false
+                        },
+                        iconProvider = ::iconForAppType,
+                        modifier = Modifier.align(Alignment.BottomStart).zIndex(9999f)
+                    )
+                }
+
+                // Notification & Status Panel
+                if (showNotifications) {
+                    val panelWidth = (deskW - 20f).coerceIn(240f, 330f).dp
+                    Surface(
+                        tonalElevation = 12.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .width(panelWidth)
+                            .height(360.dp)
+                            .zIndex(9999f)
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("System & Notifications", fontWeight = FontWeight.Bold)
+                                TextButton(onClick = { viewModel.clearNotifications() }) { Text("Clear") }
+                            }
+                            Text(
+                                text = "Mode: ${effectiveInputMode.name} • ${displayState.formFactor.name} (${displayState.posture.name}) • Battery: $batteryPct%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            if (notifications.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("No recent notifications.", style = MaterialTheme.typography.bodySmall)
+                                }
+                            } else {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(notifications, key = { it.id }) { item ->
+                                        Column {
+                                            Text(item.message, style = MaterialTheme.typography.bodySmall)
+                                            Text(item.timestamp, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        HorizontalDivider()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom Adaptive Taskbar (supports optional auto-hide)
+            if (!preferences.autoHideTaskbar || taskbarRevealed) {
+                DesktopTaskbar(
+                    formFactor = displayState.formFactor,
+                    availableWidthDp = displayState.widthDp,
+                    isTouchMode = isTouchMode,
+                    pinnedApps = pinnedApps,
+                    windows = windows,
+                    activeWindowId = viewModel.activeWindowId(),
+                    totalPages = totalPages,
+                    workspaceName = activeWorkspace?.name ?: "Workspace",
+                    timeLabel = timeLabel,
+                    dateLabel = dateLabel,
+                    batteryPct = batteryPct,
+                    isCharging = isCharging,
+                    notificationCount = notifications.size,
+                    onToggleStartMenu = {
+                        showStartMenu = !showStartMenu
+                        showNotifications = false
+                    },
+                    onQuickLaunch = { viewModel.openWindow(it) },
+                    onClickWindowTab = { win ->
+                        if (!win.isMinimized && win.pageIndex == activePage && win.id == viewModel.activeWindowId()) {
+                            viewModel.minimizeWindow(win.id)
+                        } else {
+                            viewModel.focusWindow(win.id)
+                        }
+                    },
+                    onOpenWorkspaceSwitcher = {
+                        viewModel.refreshWorkspaceSnapshots()
+                        showWorkspaceSwitcher = true
+                    },
+                    onToggleNotificationPanel = {
+                        showNotifications = !showNotifications
+                        showStartMenu = false
+                    }
+                )
+            }
+        }
+
+        if (showWorkspaceSwitcher) {
+            VisualWorkspaceSwitcherDialog(
+                activeWorkspaceId = preferences.activeWorkspaceId,
+                snapshots = workspaceSnapshots,
+                onSelectWorkspace = { viewModel.switchWorkspace(it) },
+                onDismiss = { showWorkspaceSwitcher = false }
+            )
+        }
+
+        if (showWindowOverview) {
+            WindowOverviewDialog(
+                windows = windows,
+                onFocusWindow = { viewModel.focusWindow(it) },
+                onCloseWindow = { viewModel.closeWindow(it) },
+                onDismiss = { showWindowOverview = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun DesktopShortcutTile(
+    label: String,
+    icon: ImageVector,
+    iconSizeDp: Int,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(iconSizeDp.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private fun iconForAppType(type: InternalAppType): ImageVector = when (type) {
+    InternalAppType.FILE_MANAGER -> Icons.Default.Folder
+    InternalAppType.DOCUMENT_VIEWER -> Icons.Default.Description
+    InternalAppType.TEXT_EDITOR -> Icons.Default.EditNote
+    InternalAppType.WEB_BROWSER -> Icons.Default.Language
+    InternalAppType.CALCULATOR -> Icons.Default.Calculate
+    InternalAppType.NOTES -> Icons.Default.EditNote
+    InternalAppType.TASKS -> Icons.Default.CheckBox
+    InternalAppType.CALENDAR -> Icons.Default.CalendarMonth
+    InternalAppType.CLIPBOARD -> Icons.Default.ContentPaste
+    InternalAppType.SCRATCHPAD -> Icons.Default.Brush
+    InternalAppType.APP_LAUNCHER -> Icons.Default.Apps
+    InternalAppType.WEB_APP_MANAGER -> Icons.Default.WebAsset
+    InternalAppType.CUSTOM_WEB_APP -> Icons.Default.WebAsset
+    InternalAppType.SETTINGS -> Icons.Default.Settings
+}
+
+private fun readBatteryInfo(context: Context): Pair<Int, Boolean> {
+    val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+    val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+    val pct = if (level >= 0 && scale > 0) (level * 100) / scale else 100
+    val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        status == BatteryManager.BATTERY_STATUS_FULL
+    return Pair(pct, charging)
+}

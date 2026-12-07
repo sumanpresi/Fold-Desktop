@@ -1,0 +1,148 @@
+package com.folddesk.os.storage
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.folddesk.os.ui.theme.ThemeMode
+import com.folddesk.os.windowmanager.InputUiMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore(name = "folddesk_prefs")
+
+data class DesktopPreferences(
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val wallpaperPreset: String = "deep_slate",
+    val customWallpaperUri: String? = null,
+    val immersiveMode: Boolean = false,
+    val activeWorkspaceId: String = "general_productivity",
+    val safTreeUri: String? = null,
+    val showDesktopIcons: Boolean = true,
+    val autoHideShortcutsWhenTiled: Boolean = true,
+    val compactShortcutGrid: Boolean = false,
+    val shortcutIconSizeDp: Int = 28,
+    val inputUiMode: InputUiMode = InputUiMode.AUTO,
+    val uiScale: Float = 1.0f,
+    val autoHideTaskbar: Boolean = false,
+    val pinnedTaskbarAppsCsv: String = "FILE_MANAGER,TEXT_EDITOR,WEB_BROWSER,NOTES,CALCULATOR",
+    val favoriteAppsCsv: String = "FILE_MANAGER,TEXT_EDITOR,DOCUMENT_VIEWER,NOTES"
+)
+
+class PreferencesStore(private val context: Context) {
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val WALLPAPER_PRESET = stringPreferencesKey("wallpaper_preset")
+        val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
+        val IMMERSIVE_MODE = booleanPreferencesKey("immersive_mode")
+        val ACTIVE_WORKSPACE_ID = stringPreferencesKey("active_workspace_id")
+        val SAF_TREE_URI = stringPreferencesKey("saf_tree_uri")
+        val SHOW_DESKTOP_ICONS = booleanPreferencesKey("show_desktop_icons")
+        val AUTO_HIDE_SHORTCUTS = booleanPreferencesKey("auto_hide_shortcuts")
+        val COMPACT_SHORTCUTS = booleanPreferencesKey("compact_shortcuts")
+        val SHORTCUT_ICON_SIZE = intPreferencesKey("shortcut_icon_size")
+        val INPUT_UI_MODE = stringPreferencesKey("input_ui_mode")
+        val UI_SCALE = floatPreferencesKey("ui_scale")
+        val AUTO_HIDE_TASKBAR = booleanPreferencesKey("auto_hide_taskbar")
+        val PINNED_TASKBAR_APPS = stringPreferencesKey("pinned_taskbar_apps")
+        val FAVORITE_APPS = stringPreferencesKey("favorite_apps")
+    }
+
+    val preferencesFlow: Flow<DesktopPreferences> = context.dataStore.data.map { prefs ->
+        DesktopPreferences(
+            themeMode = runCatching {
+                ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name)
+            }.getOrDefault(ThemeMode.DARK),
+            wallpaperPreset = prefs[Keys.WALLPAPER_PRESET] ?: "deep_slate",
+            customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI],
+            immersiveMode = prefs[Keys.IMMERSIVE_MODE] ?: false,
+            activeWorkspaceId = prefs[Keys.ACTIVE_WORKSPACE_ID] ?: "general_productivity",
+            safTreeUri = prefs[Keys.SAF_TREE_URI],
+            showDesktopIcons = prefs[Keys.SHOW_DESKTOP_ICONS] ?: true,
+            autoHideShortcutsWhenTiled = prefs[Keys.AUTO_HIDE_SHORTCUTS] ?: true,
+            compactShortcutGrid = prefs[Keys.COMPACT_SHORTCUTS] ?: false,
+            shortcutIconSizeDp = (prefs[Keys.SHORTCUT_ICON_SIZE] ?: 28).coerceIn(20, 40),
+            inputUiMode = runCatching {
+                InputUiMode.valueOf(prefs[Keys.INPUT_UI_MODE] ?: InputUiMode.AUTO.name)
+            }.getOrDefault(InputUiMode.AUTO),
+            uiScale = (prefs[Keys.UI_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f),
+            autoHideTaskbar = prefs[Keys.AUTO_HIDE_TASKBAR] ?: false,
+            pinnedTaskbarAppsCsv = prefs[Keys.PINNED_TASKBAR_APPS]
+                ?: "FILE_MANAGER,TEXT_EDITOR,WEB_BROWSER,NOTES,CALCULATOR",
+            favoriteAppsCsv = prefs[Keys.FAVORITE_APPS]
+                ?: "FILE_MANAGER,TEXT_EDITOR,DOCUMENT_VIEWER,NOTES"
+        )
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setWallpaperPreset(preset: String) {
+        context.dataStore.edit {
+            it[Keys.WALLPAPER_PRESET] = preset
+            it.remove(Keys.CUSTOM_WALLPAPER_URI)
+        }
+    }
+
+    suspend fun setCustomWallpaperUri(uri: String?) {
+        context.dataStore.edit {
+            if (uri == null) it.remove(Keys.CUSTOM_WALLPAPER_URI)
+            else it[Keys.CUSTOM_WALLPAPER_URI] = uri
+        }
+    }
+
+    suspend fun setImmersiveMode(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.IMMERSIVE_MODE] = enabled }
+    }
+
+    suspend fun setActiveWorkspaceId(id: String) {
+        context.dataStore.edit { it[Keys.ACTIVE_WORKSPACE_ID] = id }
+    }
+
+    suspend fun setSafTreeUri(uri: String?) {
+        context.dataStore.edit {
+            if (uri == null) it.remove(Keys.SAF_TREE_URI)
+            else it[Keys.SAF_TREE_URI] = uri
+        }
+    }
+
+    suspend fun setShowDesktopIcons(show: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_DESKTOP_ICONS] = show }
+    }
+
+    suspend fun setAutoHideShortcuts(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_HIDE_SHORTCUTS] = enabled }
+    }
+
+    suspend fun setCompactShortcuts(compact: Boolean) {
+        context.dataStore.edit { it[Keys.COMPACT_SHORTCUTS] = compact }
+    }
+
+    suspend fun setShortcutIconSize(sizeDp: Int) {
+        context.dataStore.edit { it[Keys.SHORTCUT_ICON_SIZE] = sizeDp.coerceIn(20, 40) }
+    }
+
+    suspend fun setInputUiMode(mode: InputUiMode) {
+        context.dataStore.edit { it[Keys.INPUT_UI_MODE] = mode.name }
+    }
+
+    suspend fun setUiScale(scale: Float) {
+        context.dataStore.edit { it[Keys.UI_SCALE] = scale.coerceIn(0.85f, 1.35f) }
+    }
+
+    suspend fun setAutoHideTaskbar(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_HIDE_TASKBAR] = enabled }
+    }
+
+    suspend fun setPinnedTaskbarAppsCsv(csv: String) {
+        context.dataStore.edit { it[Keys.PINNED_TASKBAR_APPS] = csv }
+    }
+
+    suspend fun setFavoriteAppsCsv(csv: String) {
+        context.dataStore.edit { it[Keys.FAVORITE_APPS] = csv }
+    }
+}
