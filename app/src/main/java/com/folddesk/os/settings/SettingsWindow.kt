@@ -146,7 +146,7 @@ fun SettingsWindow(
 
         Text("Style", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("folddesk" to "FoldDesk", "windows11" to "Windows 11").forEach { (key, label) ->
+            listOf("folddesk" to "FoldDesk", "windows11" to "Windows 11", "win11light" to "Windows 11 Light").forEach { (key, label) ->
                 FilterChip(
                     selected = preferences.shellStyle == key,
                     onClick = { onSetShellStyle(key) },

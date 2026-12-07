@@ -204,7 +204,7 @@ fun DesktopTaskbar(
 
     Surface(
         tonalElevation = 8.dp,
-        color = if (pinDropHover) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+        color = if (pinDropHover) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = if (com.folddesk.os.ui.theme.LocalShellStyle.current == "win11light") 0.88f else 0.97f),
         border = if (pinDropHover) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
@@ -266,9 +266,10 @@ fun DesktopTaskbar(
                 Spacer(Modifier.weight(1f))
             }
             // Start button: filled accent pill, as in the design prototype.
+            val win11Start = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primary,
+                shape = RoundedCornerShape(if (win11Start) 6.dp else 10.dp),
+                color = if (win11Start) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .semantics { contentDescription = "Start Menu" }
                     .clickable(onClick = onToggleStartMenu)
@@ -280,10 +281,10 @@ fun DesktopTaskbar(
                     Icon(
                         imageVector = Icons.Default.GridView,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp)
+                        tint = if (win11Start) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(if (win11Start) 22.dp else 18.dp)
                     )
-                    if (!compact) {
+                    if (!compact && !win11Start) {
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Start",

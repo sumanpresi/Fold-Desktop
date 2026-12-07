@@ -429,6 +429,7 @@ fun DesktopShellScreen(
                     .fillMaxWidth()
                     .weight(1f)
                     .background(wallpaperBrush)
+                    .wallpaperDecor(preferences.wallpaperPreset)
                     .onGloballyPositioned { coords ->
                         // Lets the view model translate the fold/hinge position into desktop-canvas coordinates.
                         val origin = coords.positionInWindow()
@@ -980,7 +981,7 @@ fun DesktopShellScreen(
                         showTaskView = !showTaskView
                         showStartMenu = false
                     },
-                    centered = preferences.shellStyle == "windows11",
+                    centered = com.folddesk.os.ui.theme.isWin11Style(preferences.shellStyle),
                     windows = windows,
                     activeWindowId = viewModel.activeWindowId(),
                     totalPages = totalPages,
@@ -1022,7 +1023,6 @@ fun DesktopShellScreen(
                 snapshots = workspaces.mapNotNull { w -> workspaceSnapshots.find { it.workspace.id == w.id }?.copy(workspace = w) ?: WorkspacePreviewSnapshot(w, emptyList(), 0) },
                 onSelectWorkspace = { viewModel.switchWorkspace(it) },
                 onDeleteDesktop = { viewModel.deleteDesktop(it) },
-                onMoveDesktop = { id, d -> viewModel.moveDesktop(id, d) },
                 onMoveDesktop = { id, d -> viewModel.moveDesktop(id, d) },
                 onCreateDesktop = {
                     viewModel.createDesktop()
@@ -1097,6 +1097,7 @@ private fun DesktopAppTile(
     onRemove: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val win11Tile = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
     Box {
         DesktopTileFrame(
             label = label,
@@ -1104,7 +1105,11 @@ private fun DesktopAppTile(
             onClick = onOpen,
             onLongClick = { menuOpen = true }
         ) {
-            AppRefIcon(ref, installedApps, (iconSizeDp * 0.75f).dp, tint = Color(0xFFE2E8F0))
+            AppRefIcon(
+                ref, installedApps,
+                (iconSizeDp * (if (win11Tile) 0.95f else 0.75f)).dp,
+                tint = if (win11Tile) win11TintFor(ref.key) else Color(0xFFE2E8F0)
+            )
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(
@@ -1159,6 +1164,7 @@ private fun DesktopTileFrame(
     icon: @Composable () -> Unit
 ) {
     val boxSize = (iconSizeDp + 18).dp
+    val win11 = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1170,8 +1176,12 @@ private fun DesktopTileFrame(
         Box(
             modifier = Modifier
                 .size(boxSize)
-                .background(Color(0xFF0F172A).copy(alpha = if (dashed) 0.25f else 0.55f), RoundedCornerShape(12.dp))
-                .border(1.dp, Color.White.copy(alpha = if (dashed) 0.35f else 0.18f), RoundedCornerShape(12.dp)),
+                .then(
+                    if (win11 && !dashed) Modifier
+                    else Modifier
+                        .background(Color(0xFF0F172A).copy(alpha = if (dashed) 0.25f else 0.55f), RoundedCornerShape(12.dp))
+                        .border(1.dp, Color.White.copy(alpha = if (dashed) 0.35f else 0.18f), RoundedCornerShape(12.dp))
+                ),
             contentAlignment = Alignment.Center
         ) {
             icon()
@@ -1180,7 +1190,9 @@ private fun DesktopTileFrame(
         Text(
             text = label,
             color = Color.White,
-            style = MaterialTheme.typography.labelSmall,
+            style = if (win11) MaterialTheme.typography.labelSmall.copy(
+                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.75f), androidx.compose.ui.geometry.Offset(0f, 1.5f), 4f)
+            ) else MaterialTheme.typography.labelSmall,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
@@ -1255,4 +1267,16 @@ private fun TopBarButton(
             )
         }
     }
+}
+
+
+/** Colourful per-app tints for built-in tool icons in the Windows 11 styles (FoldDesk's own palette). */
+private fun win11TintFor(key: String): Color = when {
+    key.contains("FILE", true) -> Color(0xFFF2B33D)
+    key.contains("NOTE", true) -> Color(0xFF3B82F6)
+    key.contains("BROWSER", true) || key.contains("WEB", true) -> Color(0xFF0EA5E9)
+    key.contains("TERMINAL", true) -> Color(0xFFCBD5E1)
+    key.contains("SETTING", true) -> Color(0xFF94A3B8)
+    key.contains("CALC", true) -> Color(0xFF22C55E)
+    else -> listOf(Color(0xFF60A5FA), Color(0xFFF472B6), Color(0xFF34D399), Color(0xFFFBBF24), Color(0xFFA78BFA))[Math.floorMod(key.hashCode(), 5)]
 }

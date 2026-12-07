@@ -151,6 +151,23 @@ fun FileManagerWindow(
                 }
             }
 
+            Spacer(Modifier.height(6.dp))
+            DevicesAndDrivesSection(
+                refreshKey = storageLocations,
+                onOpenDrive = { drive ->
+                    val target = if (drive.isInternal) authorizedTreeUri
+                    else storageLocations.firstOrNull { it.isExternalDrive && it.label.equals(drive.label, ignoreCase = true) }?.uri
+                        ?: storageLocations.firstOrNull { it.isExternalDrive }?.uri
+                    if (target != null) {
+                        onPayloadChange { it.copy(leftRootUri = target, leftPanePath = emptyList()) }
+                    } else if (drive.isInternal) {
+                        onRequestAuthorizeFolder()
+                    } else {
+                        onRequestAddLocation()
+                    }
+                }
+            )
+
             // Live Verified Transfer Progress Bar with Safe Cancellation
             if (transferLabel != null) {
                 Spacer(Modifier.height(6.dp))

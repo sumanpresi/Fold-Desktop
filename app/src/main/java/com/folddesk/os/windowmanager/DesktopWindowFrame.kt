@@ -83,13 +83,15 @@ fun DesktopWindowFrame(
     val titleBarHeight = if (isTouchMode) 40.dp else 36.dp
     val resizeGripSize = if (isTouchMode) 30.dp else 22.dp
 
+    val win11 = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
+    val corner = if (win11) 8.dp else 12.dp
     Surface(
         modifier = Modifier
             .offset { IntOffset(xPx, yPx) }
             .width(window.rect.width.dp)
             .height(window.rect.height.dp)
             .zIndex(window.zIndex.toFloat())
-            .shadow(if (isActive) 12.dp else 4.dp, RoundedCornerShape(12.dp))
+            .shadow(if (isActive) 12.dp else 4.dp, RoundedCornerShape(corner))
             .semantics {
                 contentDescription = "${window.title} window, ${if (isActive) "active" else "visible"}"
             }
@@ -102,9 +104,13 @@ fun DesktopWindowFrame(
                     onFocus()
                 }
             },
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(corner),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(if (isActive) 2.dp else 1.dp, borderColor)
+        // Windows 11: thin neutral border, no thick accent outline.
+        border = BorderStroke(
+            if (isActive && !win11) 2.dp else 1.dp,
+            if (win11) MaterialTheme.colorScheme.outline else borderColor
+        )
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -114,8 +120,12 @@ fun DesktopWindowFrame(
                         .fillMaxWidth()
                         .height(titleBarHeight)
                         .background(
-                            if (isActive) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant
+                            when {
+                                win11 && isActive -> MaterialTheme.colorScheme.surfaceVariant
+                                win11 -> MaterialTheme.colorScheme.background
+                                isActive -> MaterialTheme.colorScheme.primaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            }
                         )
                         .pointerInput(window.id) {
                             detectTapGestures(
@@ -203,7 +213,7 @@ fun DesktopWindowFrame(
                         .semantics { contentDescription = "Resize ${window.title}" }
                         .background(
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                            shape = RoundedCornerShape(topStart = 12.dp)
+                            shape = RoundedCornerShape(topStart = corner)
                         )
                         .pointerInput(window.id) {
                             detectDragGestures(

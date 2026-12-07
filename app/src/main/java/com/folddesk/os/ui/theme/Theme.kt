@@ -135,6 +135,12 @@ private val Win11Shapes = androidx.compose.material3.Shapes(
     extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
 )
 
+/** Current shell style: "folddesk", "windows11" or "win11light". */
+val LocalShellStyle = androidx.compose.runtime.staticCompositionLocalOf { "folddesk" }
+
+/** True for both Windows 11 styles. */
+fun isWin11Style(style: String) = style == "windows11" || style == "win11light"
+
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 @Composable
@@ -143,19 +149,19 @@ fun FoldDeskTheme(
     shellStyle: String = "folddesk",
     content: @Composable () -> Unit
 ) {
-    val darkTheme = when (themeMode) {
+    val darkTheme = if (shellStyle == "win11light") false else when (themeMode) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     MaterialTheme(
         colorScheme = when {
-            shellStyle == "windows11" -> if (darkTheme) Win11Dark else Win11Light
+            isWin11Style(shellStyle) -> if (darkTheme) Win11Dark else Win11Light
             darkTheme -> DarkColors
             else -> LightColors
         },
-        shapes = if (shellStyle == "windows11") Win11Shapes else androidx.compose.material3.Shapes(),
+        shapes = if (isWin11Style(shellStyle)) Win11Shapes else androidx.compose.material3.Shapes(),
         typography = FoldDeskTypography,
-        content = content
+        content = { androidx.compose.runtime.CompositionLocalProvider(LocalShellStyle provides shellStyle, content = content) }
     )
 }

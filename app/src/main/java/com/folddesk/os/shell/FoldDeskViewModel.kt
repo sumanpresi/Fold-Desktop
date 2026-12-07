@@ -913,10 +913,24 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         // Match the wallpaper to the style unless the user picked their own photo.
         val prefs = preferencesStore.preferencesFlow.first()
         if (prefs.customWallpaperUri == null) {
-            if (style == "windows11" && prefs.wallpaperPreset == "deep_slate") preferencesStore.setWallpaperPreset("win11_bloom")
-            if (style != "windows11" && prefs.wallpaperPreset == "win11_bloom") preferencesStore.setWallpaperPreset("deep_slate")
+            val styleWallpapers = setOf("deep_slate", "win11_bloom", "blue_swirl")
+            if (prefs.wallpaperPreset in styleWallpapers) {
+                preferencesStore.setWallpaperPreset(
+                    when (style) {
+                        "windows11" -> "win11_bloom"
+                        "win11light" -> "blue_swirl"
+                        else -> "deep_slate"
+                    }
+                )
+            }
         }
-        pushNotification(if (style == "windows11") "Windows 11 style on." else "FoldDesk style on.")
+        pushNotification(
+            when (style) {
+                "windows11" -> "Windows 11 style on."
+                "win11light" -> "Windows 11 Light style on."
+                else -> "FoldDesk style on."
+            }
+        )
     }
 
     // ---------- External drives ----------
