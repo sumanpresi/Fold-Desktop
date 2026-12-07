@@ -41,7 +41,9 @@ data class DesktopPreferences(
     /** Visual style: "folddesk" (design prototype) or "windows11". */
     val shellStyle: String = "folddesk",
     /** Built-in desktops the user deleted (built-ins are re-seeded on start, so they are hidden instead). */
-    val hiddenDesktopsCsv: String = ""
+    val hiddenDesktopsCsv: String = "",
+    /** User's desktop order (workspace ids). Desktops not listed keep their default order after these. */
+    val desktopOrderCsv: String = ""
 )
 
 class PreferencesStore(private val context: Context) {
@@ -67,6 +69,7 @@ class PreferencesStore(private val context: Context) {
         val DESKTOP_ICON_POSITIONS = stringPreferencesKey("desktop_icon_positions")
         val SHELL_STYLE = stringPreferencesKey("shell_style")
         val HIDDEN_DESKTOPS = stringPreferencesKey("hidden_desktops")
+        val DESKTOP_ORDER = stringPreferencesKey("desktop_order")
     }
 
     val preferencesFlow: Flow<DesktopPreferences> = context.dataStore.data.map { prefs ->
@@ -97,7 +100,8 @@ class PreferencesStore(private val context: Context) {
             taskbarPinsCsv = prefs[Keys.TASKBAR_PINS],
             desktopIconPositionsRaw = prefs[Keys.DESKTOP_ICON_POSITIONS] ?: "",
             shellStyle = prefs[Keys.SHELL_STYLE] ?: "folddesk",
-            hiddenDesktopsCsv = prefs[Keys.HIDDEN_DESKTOPS] ?: ""
+            hiddenDesktopsCsv = prefs[Keys.HIDDEN_DESKTOPS] ?: "",
+            desktopOrderCsv = prefs[Keys.DESKTOP_ORDER] ?: ""
         )
     }
 
@@ -192,5 +196,9 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setHiddenDesktopsCsv(csv: String) {
         context.dataStore.edit { it[Keys.HIDDEN_DESKTOPS] = csv }
+    }
+
+    suspend fun setDesktopOrderCsv(csv: String) {
+        context.dataStore.edit { it[Keys.DESKTOP_ORDER] = csv }
     }
 }

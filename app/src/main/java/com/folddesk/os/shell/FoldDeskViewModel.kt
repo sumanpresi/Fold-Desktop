@@ -87,7 +87,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         preferencesStore.preferencesFlow
     ) { list, prefs ->
         val hidden = prefs.hiddenDesktopsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        list.filter { it.id !in hidden }
+        DesktopOrder.apply(list.filter { it.id !in hidden }, prefs.desktopOrderCsv) { it.id }
     }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -815,6 +815,13 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             refreshWorkspaceSnapshots()
             pushNotification("Deleted desktop '${target.name}'.")
         }
+    }
+
+    /** Moves a desktop [delta] places left (-) or right (+) and saves the order. */
+    fun moveDesktop(workspaceId: String, delta: Int) {
+        val ids = workspaces.value.map { it.id }
+        val next = DesktopOrder.move(ids, workspaceId, delta)
+        if (next != ids) viewModelScope.launch { preferencesStore.setDesktopOrderCsv(next.joinToString(",")) }
     }
 
     fun renameDesktop(workspaceId: String, name: String) {

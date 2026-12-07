@@ -135,6 +135,7 @@ import com.folddesk.os.taskbar.DesktopTaskbar
 import com.folddesk.os.ui.theme.ThemeMode
 import com.folddesk.os.ui.theme.appIconFor
 import com.folddesk.os.launcher.AppRef
+import com.folddesk.os.workspace.WorkspacePreviewSnapshot
 import com.folddesk.os.launcher.FileCategory
 import com.folddesk.os.launcher.InstalledAppInfo
 import androidx.compose.material.icons.filled.Add
@@ -842,7 +843,7 @@ fun DesktopShellScreen(
                     TaskViewOverlay(
                         windows = windows,
                         activeWindowId = viewModel.activeWindowId(),
-                        desktops = workspaceSnapshots.filter { snap -> workspaces.any { it.id == snap.workspace.id } },
+                        desktops = workspaces.mapNotNull { w -> workspaceSnapshots.find { it.workspace.id == w.id }?.copy(workspace = w) ?: WorkspacePreviewSnapshot(w, emptyList(), 0) },
                         activeDesktopId = preferences.activeWorkspaceId,
                         wallpaper = wallpaperBrush,
                         onFocusWindow = { viewModel.focusWindow(it) },
@@ -854,7 +855,9 @@ fun DesktopShellScreen(
                             showTaskView = false
                         },
                         onRenameDesktop = { id, name -> viewModel.renameDesktop(id, name) },
+                        onMoveDesktop = { id, d -> viewModel.moveDesktop(id, d) },
                         onDeleteDesktop = { viewModel.deleteDesktop(it) },
+                onMoveDesktop = { id, d -> viewModel.moveDesktop(id, d) },
                         onDismiss = { showTaskView = false },
                         modifier = Modifier.zIndex(OVERLAY_Z + 5f)
                     )
@@ -1017,9 +1020,10 @@ fun DesktopShellScreen(
         if (showWorkspaceSwitcher) {
             VisualWorkspaceSwitcherDialog(
                 activeWorkspaceId = preferences.activeWorkspaceId,
-                snapshots = workspaceSnapshots.filter { snap -> workspaces.any { it.id == snap.workspace.id } },
+                snapshots = workspaces.mapNotNull { w -> workspaceSnapshots.find { it.workspace.id == w.id }?.copy(workspace = w) ?: WorkspacePreviewSnapshot(w, emptyList(), 0) },
                 onSelectWorkspace = { viewModel.switchWorkspace(it) },
                 onDeleteDesktop = { viewModel.deleteDesktop(it) },
+                onMoveDesktop = { id, d -> viewModel.moveDesktop(id, d) },
                 onCreateDesktop = {
                     viewModel.createDesktop()
                     showWorkspaceSwitcher = false

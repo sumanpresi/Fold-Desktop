@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material3.Icon
@@ -56,6 +58,7 @@ fun VisualWorkspaceSwitcherDialog(
     onSelectWorkspace: (String) -> Unit,
     onCreateDesktop: () -> Unit = {},
     onDeleteDesktop: (String) -> Unit = {},
+    onMoveDesktop: (String, Int) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
@@ -117,6 +120,15 @@ fun VisualWorkspaceSwitcherDialog(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        val index = snapshots.indexOfFirst { it.workspace.id == id }
+                        if (confirmDeleteId != id && snapshots.size > 1) {
+                            IconButton(onClick = { onMoveDesktop(id, -1) }, enabled = index > 0, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move ${snap.workspace.name} up", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { onMoveDesktop(id, 1) }, enabled = index < snapshots.size - 1, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move ${snap.workspace.name} down", modifier = Modifier.size(18.dp))
+                            }
                         }
                         if (confirmDeleteId == id) {
                             TextButton(onClick = { confirmDeleteId = null }) { Text("Keep") }

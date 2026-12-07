@@ -6,6 +6,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -88,6 +93,7 @@ fun TaskViewOverlay(
     onRenameDesktop: (String, String) -> Unit,
     onDeleteDesktop: (String) -> Unit,
     onDismiss: () -> Unit,
+    onMoveDesktop: (String, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -108,7 +114,8 @@ fun TaskViewOverlay(
         Column(Modifier.fillMaxSize()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                // Extra left padding keeps the title clear of Samsung's Edge panel handle.
+                modifier = Modifier.fillMaxWidth().padding(start = 48.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)
             ) {
                 Text("Task View", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Spacer(Modifier.width(12.dp))
@@ -195,101 +202,152 @@ fun TaskViewOverlay(
                 }
             }
 
-            // Desktops strip
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+            // Desktops strip: tap to switch; long-press for options; long-press and drag sideways to reorder.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val narrow = maxWidth < 600.dp
+                val tileW = if (narrow) 132.dp else 170.dp
+                val gap = 12.dp
+                val stepPx = with(LocalDensity.current) { (tileW + gap).toPx() }
+                val stripScroll = rememberScrollState()
+                val activeIndex = desktops.indexOfFirst { it.workspace.id == activeDesktopId }.coerceAtLeast(0)
+                LaunchedEffect(activeIndex, desktops.size) {
+                    // Show the current desktop instead of leaving it off-screen on the narrow display.
+                    stripScroll.scrollTo((activeIndex * stepPx - stepPx).toInt().coerceAtLeast(0))
+                }
+                var draggingDeskId by remember { mutableStateOf<String?>(null) }
+                var deskDragX by remember { mutableStateOf(0f) }
+                Surface(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    desktops.forEach { snap ->
-                        val id = snap.workspace.id
-                        val isCurrent = id == activeDesktopId
-                        val isHovered = hoveredDesktop == id && !isCurrent
-                        var menu by remember { mutableStateOf(false) }
-                        Column(
-                            modifier = Modifier
-                                .width(170.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    when {
-                                        isHovered -> MaterialTheme.colorScheme.primaryContainer
-                                        isCurrent -> MaterialTheme.colorScheme.surfaceVariant
-                                        else -> Color.Transparent
-                                    }
-                                )
-                                .border(
-                                    if (isHovered) 2.dp else 0.dp,
-                                    if (isHovered) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .onGloballyPositioned { tileBounds[id] = it.boundsInWindow() }
-                                .combinedClickable(
-                                    onClick = {
-                                        if (!isCurrent) onSwitchDesktop(id)
-                                        onDismiss()
-                                    },
-                                    onLongClick = { menu = true },
-                                    onLongClickLabel = "Desktop options"
-                                )
-                                .padding(8.dp)
-                        ) {
-                            Text(
-                                snap.workspace.name,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            MiniatureWorkspaceCanvas(rects = snap.windows, height = 62.dp)
-                            if (isCurrent) {
-                                Spacer(Modifier.height(4.dp))
-                                Box(
-                                    Modifier
-                                        .align(Alignment.CenterHorizontally)
-                                        .width(28.dp)
-                                        .height(3.dp)
-                                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
-                                )
-                            }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                if (!isCurrent) DropdownMenuItem(text = { Text("Switch to this desktop") }, onClick = {
-                                    menu = false; onSwitchDesktop(id); onDismiss()
-                                })
-                                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renameTarget = snap })
-                                if (desktops.size > 1) DropdownMenuItem(
-                                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                                    onClick = { menu = false; onDeleteDesktop(id) }
-                                )
-                            }
-                        }
-                    }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .width(150.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onNewDesktop)
-                            .padding(8.dp)
-                    ) {
-                        Text("New desktop", style = MaterialTheme.typography.labelLarge, modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(4.dp))
-                        Box(
-                            contentAlignment = Alignment.Center,
+                    Column {
+                        Text(
+                            "Desktops • long-press and drag to reorder",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 48.dp, top = 6.dp)
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(gap),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(62.dp)
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                .horizontalScroll(stripScroll)
+                                .padding(start = 40.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "New desktop")
+                            desktops.forEachIndexed { index, snap ->
+                                val id = snap.workspace.id
+                                val isCurrent = id == activeDesktopId
+                                val isHovered = hoveredDesktop == id && !isCurrent
+                                val isDraggingThis = draggingDeskId == id
+                                var menu by remember { mutableStateOf(false) }
+                                Column(
+                                    modifier = Modifier
+                                        .width(tileW)
+                                        .zIndex(if (isDraggingThis) 5f else 0f)
+                                        .graphicsLayer {
+                                            translationX = if (isDraggingThis) deskDragX else 0f
+                                            scaleX = if (isDraggingThis) 1.05f else 1f
+                                            scaleY = if (isDraggingThis) 1.05f else 1f
+                                        }
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            when {
+                                                isDraggingThis -> MaterialTheme.colorScheme.primaryContainer
+                                                isHovered -> MaterialTheme.colorScheme.primaryContainer
+                                                isCurrent -> MaterialTheme.colorScheme.surfaceVariant
+                                                else -> Color.Transparent
+                                            }
+                                        )
+                                        .border(
+                                            if (isHovered || isDraggingThis) 2.dp else 0.dp,
+                                            if (isHovered || isDraggingThis) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .onGloballyPositioned { tileBounds[id] = it.boundsInWindow() }
+                                        .pointerInput(id, index, desktops.size) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    draggingDeskId = id
+                                                    deskDragX = 0f
+                                                },
+                                                onDrag = { change, amount ->
+                                                    change.consume()
+                                                    deskDragX += amount.x
+                                                },
+                                                onDragEnd = {
+                                                    val moved = kotlin.math.round(deskDragX / stepPx).toInt()
+                                                    if (kotlin.math.abs(deskDragX) < 12.dp.toPx()) menu = true
+                                                    else if (moved != 0) onMoveDesktop(id, moved)
+                                                    draggingDeskId = null
+                                                    deskDragX = 0f
+                                                },
+                                                onDragCancel = {
+                                                    draggingDeskId = null
+                                                    deskDragX = 0f
+                                                }
+                                            )
+                                        }
+                                        .clickable {
+                                            if (!isCurrent) onSwitchDesktop(id)
+                                            onDismiss()
+                                        }
+                                        .padding(8.dp)
+                                ) {
+                                    Text(
+                                        snap.workspace.name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    MiniatureWorkspaceCanvas(rects = snap.windows, height = if (narrow) 50.dp else 62.dp)
+                                    if (isCurrent) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.CenterHorizontally)
+                                                .width(28.dp)
+                                                .height(3.dp)
+                                                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
+                                        )
+                                    }
+                                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                        if (!isCurrent) DropdownMenuItem(text = { Text("Switch to this desktop") }, onClick = {
+                                            menu = false; onSwitchDesktop(id); onDismiss()
+                                        })
+                                        if (index > 0) DropdownMenuItem(text = { Text("Move left") }, onClick = { menu = false; onMoveDesktop(id, -1) })
+                                        if (index < desktops.size - 1) DropdownMenuItem(text = { Text("Move right") }, onClick = { menu = false; onMoveDesktop(id, 1) })
+                                        DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renameTarget = snap })
+                                        if (desktops.size > 1) DropdownMenuItem(
+                                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                            onClick = { menu = false; onDeleteDesktop(id) }
+                                        )
+                                    }
+                                }
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(if (narrow) 110.dp else 150.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onNewDesktop)
+                                    .padding(8.dp)
+                            ) {
+                                Text("New desktop", style = MaterialTheme.typography.labelLarge, modifier = Modifier.fillMaxWidth())
+                                Spacer(Modifier.height(4.dp))
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(if (narrow) 50.dp else 62.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = "New desktop")
+                                }
+                            }
                         }
                     }
                 }
