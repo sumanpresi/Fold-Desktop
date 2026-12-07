@@ -38,6 +38,19 @@ jobs:
       - name: Run JVM Unit & Regression Tests
         run: gradle testDebugUnitTest --stacktrace
 
+      - name: Publish UI screenshots from the Robolectric shell test
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(app/build/outputs/screenshots/*.png)
+          if [ ${#files[@]} -eq 0 ]; then echo "No screenshots"; exit 0; fi
+          gh release view ci-screenshots >/dev/null 2>&1 || \
+            gh release create ci-screenshots --prerelease --title "CI UI screenshots" \
+              --notes "Screenshots of the app shell rendered by the automated Robolectric test (latest run)."
+          gh release upload ci-screenshots "${files[@]}" --clobber
+
       - name: Upload Unit Test Report
         if: always()
         uses: actions/upload-artifact@v4
