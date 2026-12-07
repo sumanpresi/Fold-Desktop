@@ -783,7 +783,6 @@ fun DesktopShellScreen(
                                         if (pinnedRefs.any { it.key == ref.key }) viewModel.unpinFromTaskbar(ref) else viewModel.pinToTaskbar(ref)
                                     },
                                     onSelectWorkspace = { viewModel.switchWorkspace(it) },
-                onDeleteDesktop = { viewModel.deleteDesktop(it) },
                                     onCreateWorkspace = { name, desc -> viewModel.createWorkspace(name, desc) },
                                     onDeleteWorkspace = { viewModel.deleteWorkspace(it) },
                                     onStatusMessage = { viewModel.pushNotification(it) },
@@ -992,6 +991,7 @@ fun DesktopShellScreen(
                 activeWorkspaceId = preferences.activeWorkspaceId,
                 snapshots = workspaceSnapshots.filter { snap -> workspaces.any { it.id == snap.workspace.id } },
                 onSelectWorkspace = { viewModel.switchWorkspace(it) },
+                onDeleteDesktop = { viewModel.deleteDesktop(it) },
                 onCreateDesktop = {
                     viewModel.createDesktop()
                     showWorkspaceSwitcher = false
