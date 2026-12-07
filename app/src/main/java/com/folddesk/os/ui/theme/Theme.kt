@@ -5,7 +5,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 private val DarkColors = darkColorScheme(
     primary = Color(0xFF60A5FA),
@@ -52,6 +56,31 @@ private val LightColors = lightColorScheme(
     onSecondaryContainer = Color(0xFF0F172A)
 )
 
+/**
+ * Compact desktop type scale taken from the design prototype (Inter 11-15px, tight line heights).
+ * Material's phone defaults (16sp body, 22sp titles) made every window look oversized on the Fold.
+ */
+private fun ts(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, spacing: Double = 0.0) =
+    TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = spacing.sp)
+
+val FoldDeskTypography = Typography(
+    displayLarge = ts(40, 46, FontWeight.Bold),
+    displayMedium = ts(32, 38, FontWeight.Bold),
+    displaySmall = ts(26, 32, FontWeight.Bold),
+    headlineLarge = ts(24, 30, FontWeight.SemiBold),
+    headlineMedium = ts(20, 26, FontWeight.SemiBold),
+    headlineSmall = ts(18, 24, FontWeight.SemiBold),
+    titleLarge = ts(16, 22, FontWeight.SemiBold),
+    titleMedium = ts(14, 20, FontWeight.SemiBold),
+    titleSmall = ts(13, 18, FontWeight.SemiBold),
+    bodyLarge = ts(14, 20),
+    bodyMedium = ts(13, 18),
+    bodySmall = ts(12, 16),
+    labelLarge = ts(13, 18, FontWeight.Medium),
+    labelMedium = ts(12, 16, FontWeight.Medium),
+    labelSmall = ts(11, 14, FontWeight.Medium)
+)
+
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 @Composable
@@ -66,6 +95,7 @@ fun FoldDeskTheme(
     }
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
+        typography = FoldDeskTypography,
         content = content
     )
 }

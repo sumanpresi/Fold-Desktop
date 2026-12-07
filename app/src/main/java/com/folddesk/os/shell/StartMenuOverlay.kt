@@ -2,6 +2,8 @@ package com.folddesk.os.shell
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -142,8 +144,11 @@ fun StartMenuOverlay(
     }
 
     Surface(
-        tonalElevation = 12.dp,
-        shape = RoundedCornerShape(14.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 16.dp,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+        shape = RoundedCornerShape(12.dp),
         modifier = modifier
             .imePadding()
             .padding(10.dp)
@@ -170,13 +175,39 @@ fun StartMenuOverlay(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
-            OutlinedTextField(
+            // Compact search box (prototype: 32dp tall, 8dp radius, accent border).
+            androidx.compose.foundation.text.BasicTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search tools, apps, notes, files...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 34.dp)
+                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp)
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f)) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    "Search tools, apps, notes, files...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    maxLines = 1
+                                )
+                            }
+                            inner()
+                        }
+                    }
+                }
             )
             Spacer(Modifier.height(8.dp))
 
@@ -259,23 +290,29 @@ fun StartMenuOverlay(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             pair.forEach { tool ->
-                                OutlinedButton(
-                                    onClick = { onOpenTool(tool) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                    modifier = Modifier.weight(1f)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 3.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                        .clickable { onOpenTool(tool) }
+                                        .heightIn(min = 34.dp)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
                                 ) {
-                                    Icon(iconProvider(tool), contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(iconProvider(tool), contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         tool.defaultTitle,
                                         style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                            }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }

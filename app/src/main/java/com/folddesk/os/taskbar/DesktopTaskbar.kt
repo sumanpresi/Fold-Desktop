@@ -132,11 +132,11 @@ fun DesktopTaskbar(
     onNextDesktop: () -> Unit = {}
 ) {
     val compact = formFactor == ScreenFormFactor.COVER_COMPACT || availableWidthDp < 540f
-    val barHeight = if (isTouchMode) 60.dp else 54.dp
-    val iconBtnSize = if (isTouchMode) 48.dp else 36.dp
+    val barHeight = if (isTouchMode) 56.dp else 54.dp
+    val iconBtnSize = if (isTouchMode) 36.dp else 30.dp
     val shouldGroup = TaskbarLayoutPolicy.shouldGroupWindows(windows.size, availableWidthDp)
 
-    val chipVPad = if (isTouchMode) 10.dp else 6.dp
+    val chipVPad = if (isTouchMode) 7.dp else 5.dp
 
     @Composable
     fun WindowChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, active: Boolean, dimmed: Boolean, onClick: () -> Unit) {
@@ -196,7 +196,7 @@ fun DesktopTaskbar(
                     .clickable(onClick = onToggleStartMenu)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = if (isTouchMode) 12.dp else 8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = if (isTouchMode) 9.dp else 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -224,7 +224,7 @@ fun DesktopTaskbar(
                         Icon(
                             imageVector = appIconFor(app),
                             contentDescription = "Launch ${app.defaultTitle}",
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
@@ -268,25 +268,25 @@ fun DesktopTaskbar(
 
             // Desktop switcher: arrows flip between desktops; the pill opens the desktop overview.
             if (!compact) {
-                IconButton(onClick = onPreviousDesktop, modifier = Modifier.size(iconBtnSize)) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "Previous desktop", modifier = Modifier.size(18.dp))
+                IconButton(onClick = onPreviousDesktop, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.ChevronLeft, contentDescription = "Previous desktop", modifier = Modifier.size(16.dp))
                 }
                 Text(
                     text = workspaceName,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .widthIn(max = 180.dp)
+                        .widthIn(max = 150.dp)
                         .clip(RoundedCornerShape(50))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(50))
                         .clickable(onClick = onOpenWorkspaceSwitcher)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 )
-                IconButton(onClick = onNextDesktop, modifier = Modifier.size(iconBtnSize)) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "Next desktop", modifier = Modifier.size(18.dp))
+                IconButton(onClick = onNextDesktop, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.ChevronRight, contentDescription = "Next desktop", modifier = Modifier.size(16.dp))
                 }
             }
 

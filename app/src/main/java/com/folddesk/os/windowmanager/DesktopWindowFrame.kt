@@ -79,9 +79,9 @@ fun DesktopWindowFrame(
     }
 
     // Touch Mode enforces 48x48dp minimum touch targets; Desktop Mode retains compact 32dp controls
-    val buttonSize = if (isTouchMode) 48.dp else 32.dp
-    val titleBarHeight = if (isTouchMode) 50.dp else 38.dp
-    val resizeGripSize = if (isTouchMode) 40.dp else 26.dp
+    val buttonSize = if (isTouchMode) 34.dp else 28.dp
+    val titleBarHeight = if (isTouchMode) 40.dp else 36.dp
+    val resizeGripSize = if (isTouchMode) 30.dp else 22.dp
 
     Surface(
         modifier = Modifier

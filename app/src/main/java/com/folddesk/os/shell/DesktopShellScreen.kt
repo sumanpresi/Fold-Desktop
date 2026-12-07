@@ -300,11 +300,11 @@ fun DesktopShellScreen(
                 }
         ) {
             // Top Desktop Bar
-            val topBtnSize = if (isTouchMode) 48.dp else 36.dp
+            val topBtnSize = if (isTouchMode) 36.dp else 32.dp
             Surface(
                 tonalElevation = 4.dp,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                modifier = Modifier.fillMaxWidth().height(if (isTouchMode) 52.dp else 44.dp)
+                modifier = Modifier.fillMaxWidth().height(if (isTouchMode) 46.dp else 44.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = if (compactScreen) 4.dp else 10.dp),

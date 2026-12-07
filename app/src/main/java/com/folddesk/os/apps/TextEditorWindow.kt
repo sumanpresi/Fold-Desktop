@@ -2,6 +2,9 @@ package com.folddesk.os.apps
 
 import android.net.Uri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -502,12 +505,10 @@ fun TextEditorWindow(
                 }
             }
 
-            // Toolbar + Explicit Icon+Text Save Status Indicator (Accessibility: never color-only)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+            // Toolbar + Explicit Icon+Text Save Status Indicator (Accessibility: never color-only).
+            // In narrow windows the file name gets its own row; squeezing it beside the buttons
+            // used to wrap the label one letter per line.
+            val titleField: @Composable (Modifier) -> Unit = { titleModifier ->
                 if (!distractionFree) {
                     OutlinedTextField(
                         value = titleDraft,
@@ -518,19 +519,21 @@ fun TextEditorWindow(
                         },
                         singleLine = true,
                         label = { Text("File Name") },
-                        modifier = Modifier.weight(1f)
+                        modifier = titleModifier
                     )
                 } else {
                     Text(
                         text = titleDraft.ifBlank { "Untitled.md" },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
+                        modifier = titleModifier,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
+            }
+            val toolbarButtons: @Composable () -> Unit = {
                 // Font Size A- / A+
                 TextButton(onClick = {
                     fontSizeSp = (fontSizeSp - 2).coerceAtLeast(12)
@@ -583,6 +586,27 @@ fun TextEditorWindow(
                     }
                 }) {
                     Icon(Icons.Default.Share, contentDescription = "Share document")
+                }
+            }
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth < 560.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        titleField(Modifier.fillMaxWidth())
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) { toolbarButtons() }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(Modifier.weight(1f)) { titleField(Modifier.fillMaxWidth()) }
+                        toolbarButtons()
+                    }
                 }
             }
 
