@@ -120,19 +120,66 @@ class AndroidIntegrationManager(private val context: Context) {
      * 840x980 px rectangle was tiny on a Fold's ~2200 px wide inner screen. Launch bounds are a public API;
      * One UI honours them when pop-up view / multi-window is allowed for the target app.
      */
-    private fun popupOptions(): ActivityOptions {
+    private fun popupOptions(bounds: Rect? = null): ActivityOptions {
         val dm = context.resources.displayMetrics
         val w = (dm.widthPixels * 0.6f).toInt()
         val h = (dm.heightPixels * 0.7f).toInt()
         val left = (dm.widthPixels - w) / 2
         val top = (dm.heightPixels - h) / 2
         return ActivityOptions.makeBasic().apply {
-            launchBounds = Rect(left, top, left + w, top + h)
+            launchBounds = bounds ?: Rect(left, top, left + w, top + h)
             // Ask for the freeform (pop-up) windowing mode explicitly. Launch bounds alone are often ignored
             // on phones; One UI and Android's desktop windowing honour this request when pop-up view is allowed.
             runCatching {
                 ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
                     .invoke(this, WINDOWING_MODE_FREEFORM)
+            }
+        }
+    }
+
+    /**
+     * Brings an app's existing window to the front (or opens it as a pop-up if it is not running), asking for
+     * the given bounds. Android applies bounds reliably only when it creates a new window; One UI may keep an
+     * already-open pop-up where the user left it, because apps can't move other apps' windows.
+     */
+    fun showAppInPopup(packageName: String, bounds: Rect? = null, newWindow: Boolean = false): LaunchResult {
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+            ?: return LaunchResult(false, "Application is not directly launchable.")
+        return try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (newWindow) intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            context.startActivity(intent, popupOptions(bounds).toBundle())
+            LaunchResult(true, "Showing ${appLabel(packageName)}.")
+        } catch (e: Exception) {
+            LaunchResult(false, "Could not open ${appLabel(packageName)}: ${e.message ?: "unknown error"}")
+        }
+    }
+
+    /** Screen rectangles for tiling pop-ups: two halves, a 2 x 2 grid, or a cascade, below the top bar and above the taskbar. */
+    fun tileBounds(count: Int, mode: String): List<Rect> {
+        val dm = context.resources.displayMetrics
+        val top = (52 * dm.density).toInt()
+        val bottom = dm.heightPixels - (60 * dm.density).toInt()
+        val w = dm.widthPixels
+        val h = bottom - top
+        val gap = (6 * dm.density).toInt()
+        return when (mode) {
+            "side" -> List(count.coerceAtMost(2)) { i ->
+                val cw = w / 2
+                Rect(i * cw + gap, top + gap, (i + 1) * cw - gap, bottom - gap)
+            }
+            "grid" -> List(count.coerceAtMost(4)) { i ->
+                val cw = w / 2
+                val ch = h / 2
+                val c = i % 2
+                val r = i / 2
+                Rect(c * cw + gap, top + r * ch + gap, (c + 1) * cw - gap, top + (r + 1) * ch - gap)
+            }
+            else -> List(count.coerceAtMost(6)) { i ->
+                val step = (36 * dm.density).toInt()
+                val cw = (w * 0.6f).toInt()
+                val ch = (h * 0.7f).toInt()
+                Rect(gap + i * step, top + gap + i * step, gap + i * step + cw, top + gap + i * step + ch)
             }
         }
     }

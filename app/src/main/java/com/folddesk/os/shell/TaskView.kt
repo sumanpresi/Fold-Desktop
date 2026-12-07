@@ -94,6 +94,10 @@ fun TaskViewOverlay(
     onDeleteDesktop: (String) -> Unit,
     onDismiss: () -> Unit,
     onMoveDesktop: (String, Int) -> Unit = { _, _ -> },
+    popupApps: List<com.folddesk.os.launcher.AppRef.Android> = emptyList(),
+    installedApps: List<com.folddesk.os.launcher.InstalledAppInfo> = emptyList(),
+    onFocusPopupApp: (String) -> Unit = {},
+    onForgetPopupApp: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -120,7 +124,8 @@ fun TaskViewOverlay(
                 Text("Task View", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    if (windows.isEmpty()) "No windows open on this desktop."
+                    if (windows.isEmpty() && popupApps.isEmpty()) "No windows open on this desktop."
+                    else if (windows.isEmpty()) "Pop-up apps opened from FoldDesk are listed below"
                     else "Tap a window to open it • drag it onto a desktop below to move it",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.75f),
@@ -131,6 +136,10 @@ fun TaskViewOverlay(
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Close Task View", tint = Color.White)
                 }
+            }
+
+            if (popupApps.isNotEmpty()) {
+                PopupAppsStrip(popupApps, installedApps, onFocus = { onFocusPopupApp(it); onDismiss() }, onForget = onForgetPopupApp)
             }
 
             LazyVerticalGrid(
@@ -435,6 +444,51 @@ private fun WindowPreview(win: DesktopWindow) {
             )
             if (win.isMinimized) {
                 Text("Minimised", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+            }
+        }
+    }
+}
+
+
+/**
+ * Android apps opened from FoldDesk as pop-ups. Android keeps those windows itself, so they can't be shown as
+ * live thumbnails here; tapping one brings it to the front, and × removes an entry closed elsewhere.
+ */
+@Composable
+private fun PopupAppsStrip(
+    apps: List<com.folddesk.os.launcher.AppRef.Android>,
+    installedApps: List<com.folddesk.os.launcher.InstalledAppInfo>,
+    onFocus: (String) -> Unit,
+    onForget: (String) -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(start = 48.dp, end = 16.dp, bottom = 10.dp)) {
+        Text(
+            "Pop-up apps",
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White.copy(alpha = 0.85f),
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            apps.asReversed().forEach { ref ->
+                val label = installedApps.find { it.packageName == ref.packageName }?.label ?: ref.packageName
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.White.copy(alpha = 0.14f),
+                    contentColor = Color.White,
+                    modifier = Modifier.clickable { onFocus(ref.packageName) }
+                ) {
+                    Row(Modifier.padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        com.folddesk.os.shell.AppRefIcon(ref, installedApps, 26.dp, tint = Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                        IconButton(onClick = { onForget(ref.packageName) }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Remove $label from list", modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
             }
         }
     }

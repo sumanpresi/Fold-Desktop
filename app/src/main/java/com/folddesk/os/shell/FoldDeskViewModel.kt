@@ -553,14 +553,21 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     fun arrangeLayoutWithFeedback(mode: WindowLayoutMode, description: String) {
         val visible = _windows.value.count { !it.isMinimized }
         arrangeLayout(mode)
+        val tiledPopups = if (mode != WindowLayoutMode.FREEFORM && _popupApps.value.isNotEmpty()) tilePopupApps(mode) else 0
         toast(
-            if (visible == 0) "No windows open yet. Open some apps, then tap this to arrange them $description."
-            else "Arranged $visible window(s) $description."
+            when {
+                visible == 0 && tiledPopups == 0 ->
+                    "Nothing to arrange yet. Open FoldDesk windows, or open apps from FoldDesk's Start or taskbar, then tap this."
+                tiledPopups > 0 ->
+                    "Arranged ${if (visible > 0) "$visible window(s) and " else ""}$tiledPopups pop-up app(s) $description. " +
+                        "If a pop-up didn't move, One UI kept it in place: Android doesn't let other apps move open pop-ups."
+                else -> "Arranged $visible window(s) $description."
+            }
         )
     }
 
     fun toast(message: String) {
-        android.widget.Toast.makeText(getApplication(), message, android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(getApplication(), message, if (message.length > 90) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT).show()
     }
 
     fun setActivePage(page: Int) {
@@ -680,10 +687,45 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         when (ref) {
             is AppRef.Tool -> if (ref.type == InternalAppType.FILE_MANAGER) openFolderApp() else openWindow(ref.type)
             is AppRef.Android -> {
+                if (popup && ref.packageName in _popupApps.value) {
+                    // Already opened from FoldDesk: bring that pop-up forward instead of opening a second copy.
+                    focusPopupApp(ref.packageName)
+                    return
+                }
                 val mode = if (popup) ExternalLaunchMode.FREEFORM_POPUP_ATTEMPT else ExternalLaunchMode.STANDARD
-                pushNotification(integrationManager.launchInstalledApp(ref.packageName, mode).message)
+                val result = integrationManager.launchInstalledApp(ref.packageName, mode)
+                if (popup && result.launched) trackPopupApp(ref.packageName)
+                pushNotification(result.message)
             }
         }
+    }
+
+    // Android apps FoldDesk opened as pop-ups. Android doesn't tell other apps which windows are open, so this
+    // is FoldDesk's own record; the user can remove an entry that was closed elsewhere.
+    private val _popupApps = MutableStateFlow<List<String>>(emptyList())
+    val popupApps: StateFlow<List<String>> = _popupApps.asStateFlow()
+
+    private fun trackPopupApp(pkg: String) = _popupApps.update { (it - pkg) + pkg }
+
+    fun forgetPopupApp(pkg: String) = _popupApps.update { it - pkg }
+
+    fun focusPopupApp(pkg: String) {
+        val r = integrationManager.showAppInPopup(pkg)
+        if (r.launched) trackPopupApp(pkg) else { forgetPopupApp(pkg); pushNotification(r.message) }
+    }
+
+    /** Asks Android to place the most recent pop-up apps side by side, in a grid, or cascaded. */
+    private fun tilePopupApps(mode: WindowLayoutMode): Int {
+        val key = when (mode) {
+            WindowLayoutMode.SIDE_BY_SIDE -> "side"
+            WindowLayoutMode.FOUR_GRID -> "grid"
+            else -> "cascade"
+        }
+        val max = when (key) { "side" -> 2; "grid" -> 4; else -> 6 }
+        val apps = _popupApps.value.takeLast(max)
+        val rects = integrationManager.tileBounds(apps.size, key)
+        apps.zip(rects).forEach { (pkg, rect) -> integrationManager.showAppInPopup(pkg, rect) }
+        return apps.size
     }
 
     fun setAndroidAppsAsPopup(enabled: Boolean) = viewModelScope.launch { preferencesStore.setAndroidAppsAsPopup(enabled) }

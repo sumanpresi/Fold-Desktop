@@ -196,6 +196,7 @@ fun DesktopShellScreen(
     var showWallpaperPicker by remember { mutableStateOf(false) }
     var showDrivesPanel by remember { mutableStateOf(false) }
     var taskbarTopPx by remember { mutableStateOf(0f) }
+    val popupPackages by viewModel.popupApps.collectAsState()
     var pinDropHover by remember { mutableStateOf(false) }
     val drives by viewModel.drives.collectAsState()
     val storageLocationsVersion by viewModel.storageLocationsVersion.collectAsState()
@@ -812,6 +813,9 @@ fun DesktopShellScreen(
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                         onAddToDesktop = { viewModel.addToDesktop(it) },
                         pinnedApps = pinnedRefs,
+                    runningApps = popupPackages.map { AppRef.Android(it) },
+                    onPin = { viewModel.pinToTaskbar(it) },
+                    onForgetRunning = { (it as? AppRef.Android)?.let { a -> viewModel.forgetPopupApp(a.packageName) } },
                         onTogglePin = { ref ->
                             if (pinnedRefs.any { it.key == ref.key }) viewModel.unpinFromTaskbar(ref) else viewModel.pinToTaskbar(ref)
                         },
@@ -859,6 +863,10 @@ fun DesktopShellScreen(
                         onMoveDesktop = { id, d -> viewModel.moveDesktop(id, d) },
                         onDeleteDesktop = { viewModel.deleteDesktop(it) },
                         onDismiss = { showTaskView = false },
+                        popupApps = popupPackages.map { AppRef.Android(it) },
+                        installedApps = installedApps,
+                        onFocusPopupApp = { viewModel.focusPopupApp(it) },
+                        onForgetPopupApp = { viewModel.forgetPopupApp(it) },
                         modifier = Modifier.zIndex(OVERLAY_Z + 5f)
                     )
                 }
@@ -965,6 +973,9 @@ fun DesktopShellScreen(
                     availableWidthDp = displayState.widthDp,
                     isTouchMode = isTouchMode,
                     pinnedApps = pinnedRefs,
+                    runningApps = popupPackages.map { AppRef.Android(it) },
+                    onPin = { viewModel.pinToTaskbar(it) },
+                    onForgetRunning = { (it as? AppRef.Android)?.let { a -> viewModel.forgetPopupApp(a.packageName) } },
                     installedApps = installedApps,
                     onLaunchPinned = { viewModel.launchApp(it, popup = true) },
                     onUnpin = { viewModel.unpinFromTaskbar(it) },

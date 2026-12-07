@@ -154,8 +154,13 @@ fun DesktopTaskbar(
     onToggleDrives: () -> Unit = {},
     pinDropHover: Boolean = false,
     centered: Boolean = false,
-    onOpenTaskView: () -> Unit = {}
+    onOpenTaskView: () -> Unit = {},
+    runningApps: List<AppRef> = emptyList(),
+    onPin: (AppRef) -> Unit = {},
+    onForgetRunning: (AppRef) -> Unit = {}
 ) {
+    val runningKeys = runningApps.map { it.key }.toSet()
+    val unpinnedRunning = runningApps.filter { r -> pinnedApps.none { it.key == r.key } }
     val compact = formFactor == ScreenFormFactor.COVER_COMPACT || availableWidthDp < 540f
     val barHeight = if (isTouchMode) 56.dp else 54.dp
     val iconBtnSize = if (isTouchMode) 36.dp else 30.dp
@@ -302,7 +307,7 @@ fun DesktopTaskbar(
 
             // Pinned apps: shown on every screen, including the narrow cover screen. When there are more
             // than fit, the row scrolls sideways.
-            if (pinnedApps.isNotEmpty() && !pinDropHover) {
+            if ((pinnedApps.isNotEmpty() || unpinnedRunning.isNotEmpty()) && !pinDropHover) {
                 Row(
                     modifier = Modifier
                         .widthIn(max = (availableWidthDp * (if (compact) 0.42f else 0.4f)).dp)
@@ -319,7 +324,24 @@ fun DesktopTaskbar(
                             canMoveRight = index < pinnedApps.size - 1,
                             onLaunch = { onLaunchPinned(ref) },
                             onUnpin = { onUnpin(ref) },
-                            onMove = { delta -> onMovePinned(ref, delta) }
+                            onMove = { delta -> onMovePinned(ref, delta) },
+                            running = ref.key in runningKeys
+                        )
+                    }
+                    // Apps opened as pop-ups from FoldDesk that aren't pinned (like open apps on a PC taskbar).
+                    unpinnedRunning.forEach { ref ->
+                        PinnedTaskbarIcon(
+                            ref = ref,
+                            installedApps = installedApps,
+                            size = iconBtnSize,
+                            canMoveLeft = false,
+                            canMoveRight = false,
+                            onLaunch = { onLaunchPinned(ref) },
+                            onUnpin = { onForgetRunning(ref) },
+                            onMove = {},
+                            running = true,
+                            pinned = false,
+                            onPin = { onPin(ref) }
                         )
                     }
                 }
@@ -447,7 +469,10 @@ private fun PinnedTaskbarIcon(
     canMoveRight: Boolean,
     onLaunch: () -> Unit,
     onUnpin: () -> Unit,
-    onMove: (Int) -> Unit
+    onMove: (Int) -> Unit,
+    running: Boolean = false,
+    pinned: Boolean = true,
+    onPin: () -> Unit = {}
 ) {
     var menu by remember { mutableStateOf(false) }
     Box(
@@ -468,7 +493,23 @@ private fun PinnedTaskbarIcon(
             DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; onLaunch() })
             if (canMoveLeft) DropdownMenuItem(text = { Text("Move left") }, onClick = { menu = false; onMove(-1) })
             if (canMoveRight) DropdownMenuItem(text = { Text("Move right") }, onClick = { menu = false; onMove(1) })
-            DropdownMenuItem(text = { Text("Unpin from taskbar") }, onClick = { menu = false; onUnpin() })
+            if (pinned) {
+                DropdownMenuItem(text = { Text("Unpin from taskbar") }, onClick = { menu = false; onUnpin() })
+            } else {
+                DropdownMenuItem(text = { Text("Pin to taskbar") }, onClick = { menu = false; onPin() })
+                DropdownMenuItem(text = { Text("Remove from taskbar") }, onClick = { menu = false; onUnpin() })
+            }
+        }
+        if (running) {
+            // Small accent bar under apps that are open, as on a desktop taskbar.
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 1.dp)
+                    .size(width = 12.dp, height = 3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+            )
         }
     }
 }
