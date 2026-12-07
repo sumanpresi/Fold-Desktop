@@ -90,8 +90,8 @@ data class UnifiedSearchResults(
  */
 object StartMenuPolicy {
     fun computeAdaptiveBoundsDp(deskWidthDp: Float, deskHeightDp: Float): Pair<Float, Float> {
-        // Wider and taller than before (Windows 11 Start is ~640dp) but always inside the desk.
-        val width = (deskWidthDp - 20f).coerceIn(240f, 620f)
+        // Compact width (Suman asked for half of the 620dp panel); tall so lists have room.
+        val width = (deskWidthDp - 20f).coerceIn(240f, 320f)
         val maxHeight = (deskHeightDp - 24f).coerceIn(220f, 640f)
         return Pair(width, maxHeight)
     }
@@ -216,7 +216,7 @@ fun StartMenuOverlay(
             .width(menuW.dp)
             .height(menuMaxH.dp)
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
             // Compact search box (prototype: 34dp tall, 8dp radius, accent border).
             androidx.compose.foundation.text.BasicTextField(
                 value = query,
@@ -240,7 +240,7 @@ fun StartMenuOverlay(
                         Box(Modifier.weight(1f)) {
                             if (query.isEmpty()) {
                                 Text(
-                                    "Search apps, tools, notes, documents and files",
+                                    "Search apps, notes, files",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     maxLines = 1
@@ -281,7 +281,7 @@ fun StartMenuOverlay(
                     )
 
                     else -> LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 84.dp),
+                        columns = GridCells.Adaptive(minSize = 76.dp),
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -296,7 +296,7 @@ fun StartMenuOverlay(
                         if (favoriteApps.isEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 Text(
-                                    "Nothing here yet. Open All apps, long-press any app and choose Add to favourites.",
+                                    "Nothing here yet. Open All apps, long-press an app and choose Add to favourites.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(vertical = 12.dp)
@@ -316,7 +316,7 @@ fun StartMenuOverlay(
                                     Triple(Icons.Default.Description, d.title, "Recent document") to { onOpenDocument(d) }
                                 }
                                 Column {
-                                    rows.chunked(2).forEach { pair ->
+                                    rows.chunked(1).forEach { pair ->
                                         Row(Modifier.fillMaxWidth()) {
                                             pair.forEach { (info, open) ->
                                                 Row(
@@ -352,11 +352,6 @@ fun StartMenuOverlay(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
-                )
-                Text(
-                    "Long-press any app for options",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 IconButton(onClick = { onOpenTool(InternalAppType.SETTINGS) }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Settings, contentDescription = "Settings", modifier = Modifier.size(18.dp))
@@ -406,7 +401,7 @@ private fun AllAppsView(
         }
         Row(Modifier.weight(1f).fillMaxWidth()) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 84.dp),
+                columns = GridCells.Adaptive(minSize = 76.dp),
                 state = gridState,
                 modifier = Modifier.weight(1f).fillMaxHeight()
             ) {
