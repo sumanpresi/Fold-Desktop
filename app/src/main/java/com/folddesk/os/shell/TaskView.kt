@@ -32,6 +32,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
@@ -94,6 +97,7 @@ fun TaskViewOverlay(
     onDeleteDesktop: (String) -> Unit,
     onDismiss: () -> Unit,
     onMoveDesktop: (String, Int) -> Unit = { _, _ -> },
+    onArrange: (com.folddesk.os.windowmanager.WindowLayoutMode, String) -> Unit = { _, _ -> },
     popupApps: List<com.folddesk.os.launcher.AppRef.Android> = emptyList(),
     installedApps: List<com.folddesk.os.launcher.InstalledAppInfo> = emptyList(),
     onFocusPopupApp: (String) -> Unit = {},
@@ -133,6 +137,25 @@ fun TaskViewOverlay(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                // Arrange buttons (moved here from the top bar).
+                listOf(
+                    Triple(Icons.Default.ViewColumn, "Side by side", com.folddesk.os.windowmanager.WindowLayoutMode.SIDE_BY_SIDE),
+                    Triple(Icons.Default.GridView, "Grid", com.folddesk.os.windowmanager.WindowLayoutMode.FOUR_GRID),
+                    Triple(Icons.Default.Layers, "Cascade", com.folddesk.os.windowmanager.WindowLayoutMode.CASCADE)
+                ).forEach { (icon, label, mode) ->
+                    IconButton(onClick = {
+                        onArrange(
+                            mode,
+                            when (mode) {
+                                com.folddesk.os.windowmanager.WindowLayoutMode.SIDE_BY_SIDE -> "side by side"
+                                com.folddesk.os.windowmanager.WindowLayoutMode.FOUR_GRID -> "in a grid"
+                                else -> "in a cascade"
+                            }
+                        )
+                    }) {
+                        Icon(icon, contentDescription = "Arrange: $label", tint = Color.White)
+                    }
+                }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Close Task View", tint = Color.White)
                 }

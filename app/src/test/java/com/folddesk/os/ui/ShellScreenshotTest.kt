@@ -68,9 +68,11 @@ class ShellScreenshotTest {
         save("03_light_mode")
         compose.onNodeWithContentDescription("Dark mode").performClick()
         settle()
-        compose.onNodeWithContentDescription("Grid").performClick()
+        compose.onAllNodesWithContentDescription("Task View")[0].performClick()
         settle()
-        save("04_after_top_bar_buttons")
+        compose.onNodeWithContentDescription("Arrange: Grid").performClick()
+        settle()
+        save("04_after_arrange_grid")
     }
 
     @Test

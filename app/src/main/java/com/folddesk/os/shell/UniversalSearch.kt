@@ -77,6 +77,7 @@ enum class SearchAction(val title: String, val subtitle: String, val keywords: S
     DARK_MODE("Switch light / dark mode", "Change the colour mode", "dark light mode theme night colour color"),
     SIDE_BY_SIDE("Arrange side by side", "Put windows next to each other", "side by side split arrange tile layout"),
     GRID("Arrange in a grid", "Four windows in a 2 x 2 grid", "grid arrange tile layout four"),
+    CASCADE("Cascade windows", "Stack windows diagonally", "cascade stack arrange layout overlap"),
     STYLE("Change style", "FoldDesk, Windows 11 or Windows 11 Light", "style theme windows 11 light look appearance"),
     BACKUP("Backup and restore", "Save or restore your settings", "backup restore save export import cloud")
 }

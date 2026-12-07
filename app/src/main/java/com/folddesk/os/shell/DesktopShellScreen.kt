@@ -413,19 +413,8 @@ fun DesktopShellScreen(
                         showSearch = true
                         showStartMenu = false
                     }
-                    TopBarButton(Icons.Default.ViewColumn, "Side by side", topBtnSize, layoutMode == WindowLayoutMode.SIDE_BY_SIDE) {
-                        viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.SIDE_BY_SIDE, "side by side")
-                    }
-                    TopBarButton(Icons.Default.GridView, "Grid", topBtnSize, layoutMode == WindowLayoutMode.FOUR_GRID) {
-                        viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.FOUR_GRID, "in a grid")
-                    }
-                    TopBarButton(Icons.Default.Layers, "Cascade", topBtnSize, layoutMode == WindowLayoutMode.CASCADE) {
-                        viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.CASCADE, "in a cascade")
-                    }
-                    TopBarButton(Icons.Default.FilterNone, "Task View", topBtnSize, showTaskView) {
-                        viewModel.refreshWorkspaceSnapshots()
-                        showTaskView = true
-                    }
+                    // Layout buttons moved off the top bar (Suman's request): arrange windows from Task View,
+                    // a long-press on the desktop, or universal search.
                     // Resolve "follow system" too; otherwise the first tap did nothing visible in system dark mode.
                     val isDarkNow = preferences.themeMode == ThemeMode.DARK ||
                         (preferences.themeMode == ThemeMode.SYSTEM && systemIsDark)
@@ -899,6 +888,8 @@ fun DesktopShellScreen(
                                         viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.SIDE_BY_SIDE, "side by side")
                                     SearchAction.GRID ->
                                         viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.FOUR_GRID, "in a grid")
+                                    SearchAction.CASCADE ->
+                                        viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.CASCADE, "in a cascade")
                                 }
                             }
                         },
@@ -926,6 +917,7 @@ fun DesktopShellScreen(
                         onMoveDesktop = { id, d -> viewModel.moveDesktop(id, d) },
                         onDeleteDesktop = { viewModel.deleteDesktop(it) },
                         onDismiss = { showTaskView = false },
+                        onArrange = { mode, label -> viewModel.arrangeLayoutWithFeedback(mode, label); showTaskView = false },
                         popupApps = popupPackages.map { AppRef.Android(it) },
                         installedApps = installedApps,
                         onFocusPopupApp = { viewModel.focusPopupApp(it) },
