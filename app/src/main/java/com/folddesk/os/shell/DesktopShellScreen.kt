@@ -857,7 +857,6 @@ fun DesktopShellScreen(
                         onRenameDesktop = { id, name -> viewModel.renameDesktop(id, name) },
                         onMoveDesktop = { id, d -> viewModel.moveDesktop(id, d) },
                         onDeleteDesktop = { viewModel.deleteDesktop(it) },
-                onMoveDesktop = { id, d -> viewModel.moveDesktop(id, d) },
                         onDismiss = { showTaskView = false },
                         modifier = Modifier.zIndex(OVERLAY_Z + 5f)
                     )
@@ -1023,6 +1022,7 @@ fun DesktopShellScreen(
                 snapshots = workspaces.mapNotNull { w -> workspaceSnapshots.find { it.workspace.id == w.id }?.copy(workspace = w) ?: WorkspacePreviewSnapshot(w, emptyList(), 0) },
                 onSelectWorkspace = { viewModel.switchWorkspace(it) },
                 onDeleteDesktop = { viewModel.deleteDesktop(it) },
+                onMoveDesktop = { id, d -> viewModel.moveDesktop(id, d) },
                 onMoveDesktop = { id, d -> viewModel.moveDesktop(id, d) },
                 onCreateDesktop = {
                     viewModel.createDesktop()
