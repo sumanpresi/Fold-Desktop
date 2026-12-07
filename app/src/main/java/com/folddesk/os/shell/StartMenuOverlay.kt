@@ -313,6 +313,7 @@ fun StartMenuOverlay(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
+                            }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
