@@ -549,6 +549,20 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         persistCurrentWorkspace()
     }
 
+    /** Arranges and says what happened, so a tap with no windows open is not silent. */
+    fun arrangeLayoutWithFeedback(mode: WindowLayoutMode, description: String) {
+        val visible = _windows.value.count { !it.isMinimized }
+        arrangeLayout(mode)
+        toast(
+            if (visible == 0) "No windows open yet. Open some apps, then tap this to arrange them $description."
+            else "Arranged $visible window(s) $description."
+        )
+    }
+
+    fun toast(message: String) {
+        android.widget.Toast.makeText(getApplication(), message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     fun setActivePage(page: Int) {
         updateWindowsWithLifecycle(_windows.value, targetPage = page)
         persistCurrentWorkspace()
@@ -899,6 +913,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
 
     fun ejectDrive(drive: ExternalDrive) {
         val opened = externalDrives.openEjectScreen()
+        toast(if (opened) "Tap ${drive.label}, then Unmount" else "Open Settings > Storage to unmount ${drive.label}")
         pushNotification(
             if (opened) "Android only lets the system eject drives. In Storage, tap ${drive.label} and choose Unmount (or Eject), then remove it."
             else "Could not open Android storage settings. Unmount ${drive.label} from Settings > Storage."

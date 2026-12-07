@@ -202,6 +202,7 @@ fun DesktopTaskbar(
         tonalElevation = 8.dp,
         color = if (pinDropHover) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
         border = if (pinDropHover) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth().height(barHeight)
     ) {
         Row(

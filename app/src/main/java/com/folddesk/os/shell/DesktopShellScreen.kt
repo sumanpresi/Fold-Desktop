@@ -69,6 +69,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -321,6 +322,9 @@ fun DesktopShellScreen(
             Surface(
                 tonalElevation = 4.dp,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                // A translucent colour is not a theme colour, so Surface could not pick a content colour and the
+                // icons fell back to black. Set it explicitly so they follow the theme.
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.fillMaxWidth().height(if (isTouchMode) 46.dp else 44.dp)
             ) {
                 Row(
@@ -373,52 +377,34 @@ fun DesktopShellScreen(
 
                     Spacer(Modifier.weight(1f))
 
-                    IconButton(
-                        onClick = { viewModel.arrangeLayout(WindowLayoutMode.SIDE_BY_SIDE) },
-                        modifier = Modifier.size(topBtnSize)
-                    ) {
-                        Icon(Icons.Default.ViewColumn, contentDescription = "Side-by-side layout")
+                    TopBarButton(Icons.Default.ViewColumn, "Side by side", topBtnSize, layoutMode == WindowLayoutMode.SIDE_BY_SIDE) {
+                        viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.SIDE_BY_SIDE, "side by side")
                     }
-                    IconButton(
-                        onClick = { viewModel.arrangeLayout(WindowLayoutMode.FOUR_GRID) },
-                        modifier = Modifier.size(topBtnSize)
-                    ) {
-                        Icon(Icons.Default.GridView, contentDescription = "Adaptive grid layout")
+                    TopBarButton(Icons.Default.GridView, "Grid", topBtnSize, layoutMode == WindowLayoutMode.FOUR_GRID) {
+                        viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.FOUR_GRID, "in a grid")
                     }
-                    IconButton(
-                        onClick = { viewModel.arrangeLayout(WindowLayoutMode.CASCADE) },
-                        modifier = Modifier.size(topBtnSize)
-                    ) {
-                        Icon(Icons.Default.Layers, contentDescription = "Cascade layout")
+                    TopBarButton(Icons.Default.Layers, "Cascade", topBtnSize, layoutMode == WindowLayoutMode.CASCADE) {
+                        viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.CASCADE, "in a cascade")
                     }
-                    IconButton(
-                        onClick = { showWindowOverview = true },
-                        modifier = Modifier.size(topBtnSize)
-                    ) {
-                        Icon(Icons.Default.ViewAgenda, contentDescription = "Window overview")
+                    TopBarButton(Icons.Default.ViewAgenda, "All windows", topBtnSize, showWindowOverview) {
+                        showWindowOverview = true
                     }
                     // Resolve "follow system" too; otherwise the first tap did nothing visible in system dark mode.
                     val isDarkNow = preferences.themeMode == ThemeMode.DARK ||
                         (preferences.themeMode == ThemeMode.SYSTEM && systemIsDark)
-                    IconButton(
-                        onClick = {
-                            viewModel.setThemeMode(if (isDarkNow) ThemeMode.LIGHT else ThemeMode.DARK)
-                        },
-                        modifier = Modifier.size(topBtnSize)
+                    TopBarButton(
+                        if (isDarkNow) Icons.Default.LightMode else Icons.Default.DarkMode,
+                        if (isDarkNow) "Light mode" else "Dark mode",
+                        topBtnSize
                     ) {
-                        Icon(
-                            imageVector = if (isDarkNow) Icons.Default.LightMode else Icons.Default.DarkMode,
-                            contentDescription = "Toggle light or dark mode"
-                        )
+                        viewModel.setThemeMode(if (isDarkNow) ThemeMode.LIGHT else ThemeMode.DARK)
                     }
-                    IconButton(
-                        onClick = { viewModel.setImmersiveMode(!preferences.immersiveMode) },
-                        modifier = Modifier.size(topBtnSize)
+                    TopBarButton(
+                        if (preferences.immersiveMode) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        if (preferences.immersiveMode) "Exit full screen" else "Full screen",
+                        topBtnSize
                     ) {
-                        Icon(
-                            imageVector = if (preferences.immersiveMode) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                            contentDescription = "Toggle immersive full-screen"
-                        )
+                        viewModel.setImmersiveMode(!preferences.immersiveMode)
                     }
                 }
             }
@@ -1190,3 +1176,37 @@ private fun readBatteryInfo(context: Context): Pair<Int, Boolean> {
  * Keep overlays far above any realistic window z-index.
  */
 private const val OVERLAY_Z = 1_000_000f
+
+/** Top-bar action: icon that follows the theme, highlighted when active; long-press or hover shows its name. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TopBarButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    size: androidx.compose.ui.unit.Dp,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    androidx.compose.material3.TooltipBox(
+        positionProvider = androidx.compose.material3.TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { androidx.compose.material3.PlainTooltip { Text(label) } },
+        state = androidx.compose.material3.rememberTooltipState()
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier
+                .size(size)
+                .background(
+                    if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    RoundedCornerShape(8.dp)
+                )
+        ) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}

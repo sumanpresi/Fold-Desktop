@@ -53,4 +53,20 @@ class ShellScreenshotTest {
         compose.onNodeWithText("FoldDesk Start").assertExists()
         save("02_start_menu")
     }
+
+    @Test
+    fun topBarThemeButtonSwitchesTheme() {
+        settle()
+        compose.onNodeWithContentDescription("Light mode").performClick()
+        settle()
+        compose.onNodeWithContentDescription("Dark mode").assertExists()
+        save("03_light_mode")
+        compose.onNodeWithContentDescription("Dark mode").performClick()
+        settle()
+        compose.onNodeWithContentDescription("Grid").performClick()
+        settle()
+        compose.onNodeWithContentDescription("All windows").performClick()
+        settle()
+        save("04_after_top_bar_buttons")
+    }
 }
