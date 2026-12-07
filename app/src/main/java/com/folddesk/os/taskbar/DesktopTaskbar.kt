@@ -5,6 +5,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.FilterNone
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.getValue
@@ -150,7 +153,8 @@ fun DesktopTaskbar(
     driveLabels: List<String> = emptyList(),
     onToggleDrives: () -> Unit = {},
     pinDropHover: Boolean = false,
-    centered: Boolean = false
+    centered: Boolean = false,
+    onOpenTaskView: () -> Unit = {}
 ) {
     val compact = formFactor == ScreenFormFactor.COVER_COMPACT || availableWidthDp < 540f
     val barHeight = if (isTouchMode) 56.dp else 54.dp
@@ -203,7 +207,24 @@ fun DesktopTaskbar(
         color = if (pinDropHover) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
         border = if (pinDropHover) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth().height(barHeight)
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(barHeight)
+            // Swipe up on the taskbar opens Task View.
+            .pointerInput(Unit) {
+                var total = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { total = 0f },
+                    onVerticalDrag = { change, dy ->
+                        total += dy
+                        if (total < -40.dp.toPx()) {
+                            change.consume()
+                            total = 0f
+                            onOpenTaskView()
+                        }
+                    }
+                )
+            }
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = if (compact) 6.dp else 10.dp),
@@ -272,6 +293,10 @@ fun DesktopTaskbar(
                         )
                     }
                 }
+            }
+
+            IconButton(onClick = onOpenTaskView, modifier = Modifier.size(iconBtnSize)) {
+                Icon(Icons.Default.FilterNone, contentDescription = "Task View", modifier = Modifier.size(17.dp))
             }
 
             // Pinned apps (unfolded & external displays)

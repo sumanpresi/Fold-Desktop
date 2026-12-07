@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import com.folddesk.os.MainActivity
 import org.junit.Rule
@@ -65,8 +66,15 @@ class ShellScreenshotTest {
         settle()
         compose.onNodeWithContentDescription("Grid").performClick()
         settle()
-        compose.onNodeWithContentDescription("All windows").performClick()
-        settle()
         save("04_after_top_bar_buttons")
+    }
+
+    @Test
+    fun taskbarOpensTaskView() {
+        settle()
+        compose.onAllNodesWithContentDescription("Task View")[0].performClick()
+        settle()
+        compose.onNodeWithText("New desktop").assertExists()
+        save("05_task_view")
     }
 }

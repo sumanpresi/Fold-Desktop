@@ -140,7 +140,7 @@ fun VisualWorkspaceSwitcherDialog(
 }
 
 @Composable
-private fun MiniatureWorkspaceCanvas(rects: List<WindowRectDp>) {
+internal fun MiniatureWorkspaceCanvas(rects: List<WindowRectDp>, height: androidx.compose.ui.unit.Dp = 54.dp) {
     val bgColor = Color(0xFF0F172A)
     val tileColor = Color(0xFF60A5FA)
     val borderColor = Color(0xFFDBEAFE)
@@ -148,7 +148,7 @@ private fun MiniatureWorkspaceCanvas(rects: List<WindowRectDp>) {
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(height)
             .background(bgColor, RoundedCornerShape(6.dp))
     ) {
         if (rects.isEmpty()) return@Canvas

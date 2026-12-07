@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Eject
+import androidx.compose.material.icons.filled.FilterNone
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Calculate
@@ -96,6 +97,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -184,6 +186,7 @@ fun DesktopShellScreen(
     var showDesktopContextMenu by remember { mutableStateOf(false) }
     var showWorkspaceSwitcher by remember { mutableStateOf(false) }
     var showWindowOverview by remember { mutableStateOf(false) }
+    var showTaskView by remember { mutableStateOf(false) }
     var showAddAppDialog by remember { mutableStateOf(false) }
     var showDefaultApps by remember { mutableStateOf(false) }
     var taskbarRevealed by remember { mutableStateOf(true) }
@@ -284,6 +287,7 @@ fun DesktopShellScreen(
                             showDesktopContextMenu = false
                             showWorkspaceSwitcher = false
                             showWindowOverview = false
+                            showTaskView = false
                             true
                         }
                         keyEvent.isCtrlPressed && keyEvent.key == Key.N -> {
@@ -296,6 +300,11 @@ fun DesktopShellScreen(
                         }
                         keyEvent.isCtrlPressed && keyEvent.key == Key.W -> {
                             viewModel.closeActiveWindow()
+                            true
+                        }
+                        keyEvent.isMetaPressed && keyEvent.key == Key.Tab -> {
+                            viewModel.refreshWorkspaceSnapshots()
+                            showTaskView = !showTaskView
                             true
                         }
                         keyEvent.isCtrlPressed && keyEvent.key == Key.Tab -> {
@@ -387,8 +396,9 @@ fun DesktopShellScreen(
                     TopBarButton(Icons.Default.Layers, "Cascade", topBtnSize, layoutMode == WindowLayoutMode.CASCADE) {
                         viewModel.arrangeLayoutWithFeedback(WindowLayoutMode.CASCADE, "in a cascade")
                     }
-                    TopBarButton(Icons.Default.ViewAgenda, "All windows", topBtnSize, showWindowOverview) {
-                        showWindowOverview = true
+                    TopBarButton(Icons.Default.FilterNone, "Task View", topBtnSize, showTaskView) {
+                        viewModel.refreshWorkspaceSnapshots()
+                        showTaskView = true
                     }
                     // Resolve "follow system" too; otherwise the first tap did nothing visible in system dark mode.
                     val isDarkNow = preferences.themeMode == ThemeMode.DARK ||
@@ -548,7 +558,7 @@ fun DesktopShellScreen(
                     )
                     DropdownMenuItem(
                         text = { Text("Window Overview") },
-                        onClick = { showDesktopContextMenu = false; showWindowOverview = true }
+                        onClick = { showDesktopContextMenu = false; viewModel.refreshWorkspaceSnapshots(); showTaskView = true }
                     )
                     DropdownMenuItem(
                         text = { Text("Switch Workspace") },
@@ -824,6 +834,28 @@ fun DesktopShellScreen(
                     )
                 }
 
+                if (showTaskView) {
+                    TaskViewOverlay(
+                        windows = windows,
+                        activeWindowId = viewModel.activeWindowId(),
+                        desktops = workspaceSnapshots.filter { snap -> workspaces.any { it.id == snap.workspace.id } },
+                        activeDesktopId = preferences.activeWorkspaceId,
+                        wallpaper = wallpaperBrush,
+                        onFocusWindow = { viewModel.focusWindow(it) },
+                        onCloseWindow = { viewModel.closeWindow(it) },
+                        onMoveWindowToDesktop = { w, d -> viewModel.moveWindowToDesktop(w, d) },
+                        onSwitchDesktop = { viewModel.switchWorkspace(it) },
+                        onNewDesktop = {
+                            viewModel.createDesktop()
+                            showTaskView = false
+                        },
+                        onRenameDesktop = { id, name -> viewModel.renameDesktop(id, name) },
+                        onDeleteDesktop = { viewModel.deleteDesktop(it) },
+                        onDismiss = { showTaskView = false },
+                        modifier = Modifier.zIndex(OVERLAY_Z + 5f)
+                    )
+                }
+
                 // External storage panel (bottom-left): open or eject attached drives.
                 if (showDrivesPanel && drives.isNotEmpty()) {
                     Surface(
@@ -937,6 +969,11 @@ fun DesktopShellScreen(
                         showNotifications = false
                     },
                     pinDropHover = pinDropHover,
+                    onOpenTaskView = {
+                        viewModel.refreshWorkspaceSnapshots()
+                        showTaskView = !showTaskView
+                        showStartMenu = false
+                    },
                     centered = preferences.shellStyle == "windows11",
                     windows = windows,
                     activeWindowId = viewModel.activeWindowId(),

@@ -817,6 +817,38 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun renameDesktop(workspaceId: String, name: String) {
+        viewModelScope.launch {
+            workspaceManager.renameWorkspace(workspaceId, name)
+            refreshWorkspaceSnapshots()
+        }
+    }
+
+    /** Task View: drag a window onto another desktop to move it there. */
+    fun moveWindowToDesktop(windowId: String, targetWorkspaceId: String) {
+        if (targetWorkspaceId == activeWorkspaceId) return
+        val win = _windows.value.find { it.id == windowId } ?: return
+        val targetName = workspaces.value.find { it.id == targetWorkspaceId }?.name ?: "the other desktop"
+        closeWindow(windowId)
+        viewModelScope.launch {
+            val target = workspaceManager.loadWorkspaceState(targetWorkspaceId)
+            val moved = win.copy(
+                pageIndex = 0,
+                isMinimized = false,
+                zIndex = (target.windows.maxOfOrNull { it.zIndex } ?: 0) + 1
+            )
+            workspaceManager.saveWorkspaceWindows(
+                workspaceId = targetWorkspaceId,
+                windows = target.windows.filterNot { it.id == moved.id } + moved,
+                layoutMode = target.layoutMode,
+                activePage = target.activePage,
+                splitRatio = target.splitRatio
+            )
+            refreshWorkspaceSnapshots()
+            toast("Moved ${win.title} to $targetName.")
+        }
+    }
+
     // ---------- Taskbar pins (tools and Android apps) ----------
 
     fun taskbarPins(prefs: DesktopPreferences): List<AppRef> =

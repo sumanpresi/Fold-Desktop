@@ -128,6 +128,11 @@ class WorkspaceManager(
         return entity
     }
 
+    suspend fun renameWorkspace(workspaceId: String, name: String) = saveMutex.withLock {
+        val ws = workspaceDao.getById(workspaceId) ?: return@withLock
+        workspaceDao.upsert(ws.copy(name = name.trim().ifBlank { ws.name }, updatedAt = System.currentTimeMillis()))
+    }
+
     suspend fun deleteCustomWorkspace(workspaceId: String) = saveMutex.withLock {
         savedWindowDao.clearWorkspace(workspaceId)
         workspaceDao.deleteCustom(workspaceId)
