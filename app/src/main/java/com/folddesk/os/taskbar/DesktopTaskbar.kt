@@ -1,6 +1,13 @@
 package com.folddesk.os.taskbar
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -157,7 +164,8 @@ fun DesktopTaskbar(
     onOpenTaskView: () -> Unit = {},
     runningApps: List<AppRef> = emptyList(),
     onPin: (AppRef) -> Unit = {},
-    onForgetRunning: (AppRef) -> Unit = {}
+    onForgetRunning: (AppRef) -> Unit = {},
+    onLaunchFullScreen: (AppRef) -> Unit = onLaunchPinned
 ) {
     val runningKeys = runningApps.map { it.key }.toSet()
     val unpinnedRunning = runningApps.filter { r -> pinnedApps.none { it.key == r.key } }
@@ -304,43 +312,45 @@ fun DesktopTaskbar(
                 Icon(Icons.Default.FilterNone, contentDescription = "Task View", modifier = Modifier.size(17.dp))
             }
 
-            // Pinned apps: shown on every screen, including the narrow cover screen. When there are more
-            // than fit, the row scrolls sideways.
+            // Pinned and open apps. Each icon is a large target (44dp with a finger, 38dp with a mouse).
+            // When more are pinned than fit, the rest go in a "More apps" pop-up instead of a hidden scroll.
             if ((pinnedApps.isNotEmpty() || unpinnedRunning.isNotEmpty()) && !pinDropHover) {
+                val slot = if (isTouchMode) 44.dp else 38.dp
+                val gap = if (compact) 2.dp else 4.dp
+                val maxRowWidth = (availableWidthDp * (if (windows.isEmpty()) 0.62f else 0.45f)).dp
+                val allApps = pinnedApps + unpinnedRunning
+                val fitCount = ((maxRowWidth.value + gap.value) / (slot.value + gap.value)).toInt().coerceAtLeast(1)
+                val visibleCount = if (allApps.size <= fitCount) allApps.size else (fitCount - 1).coerceAtLeast(1)
+                val overflow = allApps.drop(visibleCount)
                 Row(
-                    modifier = Modifier
-                        .widthIn(max = (availableWidthDp * (if (windows.isEmpty()) 0.62f else 0.45f)).dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    pinnedApps.forEachIndexed { index, ref ->
+                    allApps.take(visibleCount).forEachIndexed { index, ref ->
+                        val isPinned = index < pinnedApps.size
                         PinnedTaskbarIcon(
                             ref = ref,
                             installedApps = installedApps,
-                            size = iconBtnSize,
-                            canMoveLeft = index > 0,
-                            canMoveRight = index < pinnedApps.size - 1,
+                            size = slot,
+                            canMoveLeft = isPinned && index > 0,
+                            canMoveRight = isPinned && index < pinnedApps.size - 1,
                             onLaunch = { onLaunchPinned(ref) },
-                            onUnpin = { onUnpin(ref) },
+                            onLaunchFullScreen = { onLaunchFullScreen(ref) },
+                            onUnpin = { if (isPinned) onUnpin(ref) else onForgetRunning(ref) },
                             onMove = { delta -> onMovePinned(ref, delta) },
-                            running = ref.key in runningKeys
+                            running = ref.key in runningKeys,
+                            pinned = isPinned,
+                            onPin = { onPin(ref) },
+                            shortcutNumber = if (isPinned && index < 9) index + 1 else null
                         )
                     }
-                    // Apps opened as pop-ups from FoldDesk that aren't pinned (like open apps on a PC taskbar).
-                    unpinnedRunning.forEach { ref ->
-                        PinnedTaskbarIcon(
-                            ref = ref,
+                    if (overflow.isNotEmpty()) {
+                        MoreAppsButton(
+                            apps = overflow,
                             installedApps = installedApps,
-                            size = iconBtnSize,
-                            canMoveLeft = false,
-                            canMoveRight = false,
-                            onLaunch = { onLaunchPinned(ref) },
-                            onUnpin = { onForgetRunning(ref) },
-                            onMove = {},
-                            running = true,
-                            pinned = false,
-                            onPin = { onPin(ref) }
+                            runningKeys = runningKeys,
+                            size = slot,
+                            onLaunch = onLaunchPinned
                         )
                     }
                 }
@@ -457,7 +467,18 @@ private fun pinnedIconFor(app: InternalAppType) = when (app) {
     else -> Icons.Default.Apps
 }
 
-/** A pinned app on the taskbar: tap to open, long-press to unpin or move it. */
+internal fun taskbarLabelOf(ref: AppRef, installedApps: List<InstalledAppInfo>): String = when (ref) {
+    is AppRef.Tool -> ref.type.defaultTitle
+    is AppRef.Android -> installedApps.find { it.packageName == ref.packageName }?.label ?: ref.packageName
+}
+
+/**
+ * A pinned (or open) app on the taskbar, designed for both finger and mouse:
+ * - tap / click opens it as a pop-up (or brings it forward if it's already open)
+ * - press shows a ripple and a quick shrink, so the tap is felt immediately
+ * - mouse hover highlights it and shows the app name above it
+ * - long-press (finger) or right-click (mouse) opens the menu: Open, Open full screen, Move, Pin/Unpin
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PinnedTaskbarIcon(
@@ -471,25 +492,105 @@ private fun PinnedTaskbarIcon(
     onMove: (Int) -> Unit,
     running: Boolean = false,
     pinned: Boolean = true,
-    onPin: () -> Unit = {}
+    onPin: () -> Unit = {},
+    onLaunchFullScreen: () -> Unit = onLaunch,
+    shortcutNumber: Int? = null
 ) {
     var menu by remember { mutableStateOf(false) }
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(8.dp))
-            .semantics {
-                contentDescription = "Pinned: " + when (ref) {
-                    is AppRef.Tool -> ref.type.defaultTitle
-                    is AppRef.Android -> installedApps.find { it.packageName == ref.packageName }?.label ?: ref.packageName
+    val label = taskbarLabelOf(ref, installedApps)
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.86f else 1f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 900f),
+        label = "taskbarIconPress"
+    )
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    when {
+                        menu -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                        hovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+                        running -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+                        else -> androidx.compose.ui.graphics.Color.Transparent
+                    }
+                )
+                .semantics { contentDescription = "Pinned: $label" }
+                // Right mouse button opens the menu (checked before the click handler sees the press).
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press && e.buttons.isSecondaryPressed) {
+                                e.changes.forEach { it.consume() }
+                                menu = true
+                            }
+                        }
+                    }
+                }
+                .hoverable(interaction)
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = androidx.compose.material3.ripple(bounded = true),
+                    onClick = onLaunch,
+                    onLongClick = {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        menu = true
+                    },
+                    onClickLabel = "Open $label",
+                    onLongClickLabel = "Options for $label"
+                )
+        ) {
+            AppRefIcon(ref, installedApps, size * 0.6f)
+        }
+        if (running) {
+            // Accent bar under open apps, as on a desktop taskbar.
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .size(width = if (hovered) 16.dp else 10.dp, height = 3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
+        // Mouse hover: app name above the icon (a finger long-press opens the menu instead).
+        if (hovered && !menu) {
+            androidx.compose.ui.window.Popup(
+                alignment = Alignment.TopCenter,
+                offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { (-(size + 14.dp)).roundToPx() })
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    shadowElevation = 4.dp
+                ) {
+                    Text(
+                        if (shortcutNumber != null) "$label   (Win+$shortcutNumber)" else label,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 }
             }
-            .combinedClickable(onClick = onLaunch, onLongClick = { menu = true }, onLongClickLabel = "Taskbar options")
-    ) {
-        AppRefIcon(ref, installedApps, if (size >= 36.dp) 22.dp else 20.dp)
+        }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; onLaunch() })
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+            DropdownMenuItem(text = { Text(if (running) "Show" else "Open in pop-up") }, onClick = { menu = false; onLaunch() })
+            if (ref is AppRef.Android) {
+                DropdownMenuItem(text = { Text("Open full screen") }, onClick = { menu = false; onLaunchFullScreen() })
+            }
             if (canMoveLeft) DropdownMenuItem(text = { Text("Move left") }, onClick = { menu = false; onMove(-1) })
             if (canMoveRight) DropdownMenuItem(text = { Text("Move right") }, onClick = { menu = false; onMove(1) })
             if (pinned) {
@@ -499,16 +600,75 @@ private fun PinnedTaskbarIcon(
                 DropdownMenuItem(text = { Text("Remove from taskbar") }, onClick = { menu = false; onUnpin() })
             }
         }
-        if (running) {
-            // Small accent bar under apps that are open, as on a desktop taskbar.
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 1.dp)
-                    .size(width = 12.dp, height = 3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.primary)
+    }
+}
+
+/**
+ * Shown when more apps are pinned than fit on the bar: a button with the hidden count that opens a
+ * pop-up grid of big, labelled app tiles (easy to hit with a finger or a mouse).
+ */
+@Composable
+private fun MoreAppsButton(
+    apps: List<AppRef>,
+    installedApps: List<InstalledAppInfo>,
+    runningKeys: Set<String>,
+    size: androidx.compose.ui.unit.Dp,
+    onLaunch: (AppRef) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (open) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier
+                .size(size)
+                .semantics { contentDescription = "More apps (${apps.size})" }
+                .clickable { open = !open }
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("${apps.size}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text(
+                "More apps",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
             )
+            apps.chunked(4).forEach { rowApps ->
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    rowApps.forEach { ref ->
+                        val label = taskbarLabelOf(ref, installedApps)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .width(78.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .semantics { contentDescription = "Pinned: $label" }
+                                .clickable { open = false; onLaunch(ref) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.BottomCenter) {
+                                AppRefIcon(ref, installedApps, 34.dp)
+                                if (ref.key in runningKeys) {
+                                    Box(
+                                        Modifier
+                                            .offset(y = 5.dp)
+                                            .size(width = 10.dp, height = 3.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                }
+            }
         }
     }
 }

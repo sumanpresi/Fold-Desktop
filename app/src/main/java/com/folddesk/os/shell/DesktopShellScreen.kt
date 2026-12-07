@@ -306,6 +306,13 @@ fun DesktopShellScreen(
                             viewModel.closeActiveWindow()
                             true
                         }
+                        // Win+1 ... Win+9 open the 1st ... 9th pinned taskbar app, as on Windows.
+                        keyEvent.isMetaPressed && keyEvent.key in pinnedNumberKeys -> {
+                            val idx = pinnedNumberKeys.indexOf(keyEvent.key)
+                            val pins = viewModel.taskbarPins(preferences)
+                            pins.getOrNull(idx)?.let { viewModel.launchApp(it, popup = true) }
+                            true
+                        }
                         keyEvent.isMetaPressed && keyEvent.key == Key.Tab -> {
                             viewModel.refreshWorkspaceSnapshots()
                             showTaskView = !showTaskView
@@ -975,6 +982,7 @@ fun DesktopShellScreen(
                     onForgetRunning = { (it as? AppRef.Android)?.let { a -> viewModel.forgetPopupApp(a.packageName) } },
                     installedApps = installedApps,
                     onLaunchPinned = { viewModel.launchApp(it, popup = true) },
+                    onLaunchFullScreen = { viewModel.launchApp(it, popup = false) },
                     onUnpin = { viewModel.unpinFromTaskbar(it) },
                     onMovePinned = { ref, d -> viewModel.movePinned(ref, d) },
                     driveLabels = drives.map { it.label },
@@ -1288,3 +1296,7 @@ private fun win11TintFor(key: String): Color = when {
     key.contains("CALC", true) -> Color(0xFF22C55E)
     else -> listOf(Color(0xFF60A5FA), Color(0xFFF472B6), Color(0xFF34D399), Color(0xFFFBBF24), Color(0xFFA78BFA))[Math.floorMod(key.hashCode(), 5)]
 }
+
+private val pinnedNumberKeys = listOf(
+    Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine
+)

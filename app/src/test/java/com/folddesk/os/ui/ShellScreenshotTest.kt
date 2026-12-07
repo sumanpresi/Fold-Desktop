@@ -119,4 +119,23 @@ class CoverScreenTaskbarTest {
         File(dir, "07_cover_taskbar.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         compose.onNodeWithContentDescription("Pinned: File Manager", substring = true).assertExists()
     }
+
+    @Test
+    fun manyPinnedAppsGoInMoreAppsPopup() {
+        repeat(6) { Thread.sleep(250); compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
+        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+        com.folddesk.os.windowmanager.InternalAppType.values().forEach { t ->
+            compose.runOnUiThread { vm.pinToTaskbar(com.folddesk.os.launcher.AppRef.Tool(t)) }
+            repeat(2) { Thread.sleep(150); compose.mainClock.advanceTimeBy(300); compose.waitForIdle() }
+        }
+        repeat(4) { Thread.sleep(250); compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
+        compose.onNodeWithContentDescription("More apps", substring = true).performClick()
+        repeat(4) { Thread.sleep(250); compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
+        val dir = File("build/outputs/screenshots").apply { mkdirs() }
+        val view = compose.activity.window.decorView
+        val bmp = Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(android.graphics.Canvas(bmp)) }
+        File(dir, "08_more_apps.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        compose.onNodeWithText("More apps").assertExists()
+    }
 }
