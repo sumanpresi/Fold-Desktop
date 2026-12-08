@@ -1,0 +1,846 @@
+package com.folddesk.os.files
+
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Laptop
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SdStorage
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.documentfile.provider.DocumentFile
+import com.folddesk.os.androidintegration.StorageLocation
+import com.folddesk.os.windowmanager.WindowPayload
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** A standard phone folder shown in the Explorer's left pane, like Windows' Quick access. */
+data class KnownFolder(val label: String, val docId: String, val icon: ImageVector, val tint: Color)
+
+enum class ExplorerSortField { NAME, DATE, TYPE, SIZE }
+
+/** Pure, JVM-testable helpers for the Windows-style File Explorer. */
+object ExplorerPolicy {
+    const val THIS_PC = "folddesk:thispc"
+    const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+
+    val knownFolders = listOf(
+        KnownFolder("Documents", "primary:Documents", Icons.Default.Description, Color(0xFF6CA8FF)),
+        KnownFolder("Downloads", "primary:Download", Icons.Default.Download, Color(0xFF4FC3F7)),
+        KnownFolder("Pictures", "primary:Pictures", Icons.Default.Image, Color(0xFF81C784)),
+        KnownFolder("Camera", "primary:DCIM", Icons.Default.CameraAlt, Color(0xFFFFB74D)),
+        KnownFolder("Music", "primary:Music", Icons.Default.MusicNote, Color(0xFFF06292)),
+        KnownFolder("Videos", "primary:Movies", Icons.Default.Movie, Color(0xFFBA68C8))
+    )
+
+    /** Folders first (like Windows), then by the chosen column. */
+    fun sort(items: List<SafFileItem>, field: ExplorerSortField, ascending: Boolean): List<SafFileItem> {
+        val cmp: Comparator<SafFileItem> = when (field) {
+            ExplorerSortField.NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            ExplorerSortField.DATE -> compareBy { it.lastModified }
+            ExplorerSortField.TYPE -> compareBy<SafFileItem, String>(String.CASE_INSENSITIVE_ORDER) { typeOf(it) }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            ExplorerSortField.SIZE -> compareBy { it.sizeBytes }
+        }
+        val ordered = if (ascending) cmp else cmp.reversed()
+        return items.sortedWith(compareBy<SafFileItem> { !it.isDirectory }.then(ordered))
+    }
+
+    fun typeOf(item: SafFileItem): String {
+        if (item.isDirectory) return "File folder"
+        val ext = item.name.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "" -> "File"
+            "txt" -> "Text Document"
+            "md" -> "Markdown File"
+            "pdf" -> "PDF Document"
+            "doc", "docx" -> "Word Document"
+            "xls", "xlsx" -> "Excel Worksheet"
+            "ppt", "pptx" -> "PowerPoint Presentation"
+            "csv" -> "CSV File"
+            "jpg", "jpeg", "png", "webp", "heic", "gif" -> "${ext.uppercase()} Image"
+            "mp4", "mkv", "mov" -> "Video"
+            "mp3", "m4a", "wav", "flac" -> "Audio"
+            "zip", "rar", "7z" -> "Compressed Folder"
+            "apk" -> "Android App"
+            else -> "${ext.uppercase()} File"
+        }
+    }
+
+    /** Windows-style size: "2 KB", "4.5 MB". Folders show no size. */
+    fun formatSize(item: SafFileItem): String {
+        if (item.isDirectory) return ""
+        val b = item.sizeBytes
+        return when {
+            b < 1024 -> if (b == 0L) "0 KB" else "1 KB"
+            b < 1024L * 1024 -> "${(b + 1023) / 1024} KB"
+            b < 1024L * 1024 * 1024 -> "%.1f MB".format(b / (1024.0 * 1024))
+            else -> "%.2f GB".format(b / (1024.0 * 1024 * 1024))
+        }
+    }
+
+    fun formatDate(millis: Long): String =
+        if (millis <= 0L) "" else SimpleDateFormat("dd-MM-yyyy HH:mm", Locale.getDefault()).format(Date(millis))
+
+    /** The granted tree whose top folder is exactly this known folder, if the user allowed it before. */
+    fun grantedTreeFor(docId: String, grantedTreeUris: List<String>): String? = grantedTreeUris.firstOrNull { uri ->
+        runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(uri)) }.getOrNull() == docId
+    }
+}
+
+private data class ExplorerPlace(val rootUri: String, val segments: List<String>)
+
+/**
+ * Windows 11-style File Explorer (used in the Windows 11 styles). It runs on FoldDesk's real file manager:
+ * Android's folder permissions (SAF), verified copy/move with progress, rename, delete and new folders.
+ *
+ * Layout like a PC: toolbar (New, Cut, Copy, Paste, Rename, Delete, Sort) with Back/Forward/Up, a breadcrumb
+ * and search; a left pane with Quick access folders and This PC drives; and a details list with Name,
+ * Date modified, Type and Size columns. Tap selects, double-tap opens, long-press or right-click shows the menu.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ExplorerWindow(
+    authorizedTreeUri: String?,
+    payload: WindowPayload,
+    fileRepository: SafFileRepository,
+    onPayloadChange: ((WindowPayload) -> WindowPayload) -> Unit,
+    onOpenFile: (Uri, String, String) -> Unit,
+    onStatusMessage: (String) -> Unit,
+    storageLocations: List<StorageLocation>,
+    onRequestFolderGrant: (Uri?) -> Unit,
+    onOpenExternalDrive: (DriveCapacity) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // Every tree the user has allowed (main folder, quick-access folders, drives).
+    val grantedTrees = remember(storageLocations, authorizedTreeUri) {
+        (listOfNotNull(authorizedTreeUri) + storageLocations.map { it.uri }).distinct()
+    }
+
+    val startRoot = payload.leftRootUri ?: authorizedTreeUri ?: ExplorerPolicy.THIS_PC
+    var place by remember { mutableStateOf(ExplorerPlace(startRoot, payload.leftPanePath)) }
+    LaunchedEffect(payload.leftRootUri) {
+        payload.leftRootUri?.let { if (it != place.rootUri) place = ExplorerPlace(it, payload.leftPanePath) }
+    }
+    var backStack by remember { mutableStateOf(listOf<ExplorerPlace>()) }
+    var forwardStack by remember { mutableStateOf(listOf<ExplorerPlace>()) }
+    var pendingGrant by remember { mutableStateOf<KnownFolder?>(null) }
+
+    fun go(next: ExplorerPlace, remember: Boolean = true) {
+        if (next == place) return
+        if (remember) { backStack = backStack + place; forwardStack = emptyList() }
+        place = next
+        pendingGrant = null
+        onPayloadChange { it.copy(leftRootUri = next.rootUri, leftPanePath = next.segments) }
+    }
+
+    val isThisPc = place.rootUri == ExplorerPolicy.THIS_PC
+    val rootDoc = remember(place.rootUri) { if (isThisPc) null else DocumentFile.fromTreeUri(context, Uri.parse(place.rootUri)) }
+    val stack = remember(rootDoc, place.segments) { fileRepository.resolvePathFromRoot(rootDoc, place.segments) }
+    val currentDoc = stack.lastOrNull()
+    val rootLabel = remember(place.rootUri, storageLocations) {
+        ExplorerPolicy.knownFolders.firstOrNull { ExplorerPolicy.grantedTreeFor(it.docId, listOf(place.rootUri)) != null }?.label
+            ?: storageLocations.firstOrNull { it.uri == place.rootUri }?.label?.substringAfterLast(" / ")
+            ?: rootDoc?.name ?: "Folder"
+    }
+
+    var items by remember { mutableStateOf<List<SafFileItem>>(emptyList()) }
+    var reloadKey by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
+    var sortField by remember { mutableStateOf(ExplorerSortField.NAME) }
+    var sortAsc by remember { mutableStateOf(true) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var clipboard by remember { mutableStateOf<Pair<List<SafFileItem>, Boolean>?>(null) } // items, isMove
+    var progressLabel by remember { mutableStateOf<String?>(null) }
+    var progressCopied by remember { mutableLongStateOf(0L) }
+    var progressTotal by remember { mutableLongStateOf(0L) }
+    var transferJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    var showNewMenu by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var newItemDialog by remember { mutableStateOf<Boolean?>(null) } // true = folder, false = text file
+    var newItemName by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<SafFileItem?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+    var deleteTargets by remember { mutableStateOf<List<SafFileItem>>(emptyList()) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(currentDoc?.uri, reloadKey) {
+        selected = emptySet()
+        if (currentDoc == null) { items = emptyList(); return@LaunchedEffect }
+        loading = true
+        items = runCatching { fileRepository.listChildrenFromDocument(currentDoc) }.getOrDefault(emptyList())
+        loading = false
+    }
+
+    val shown = remember(items, search, sortField, sortAsc) {
+        ExplorerPolicy.sort(items.filter { search.isBlank() || it.name.contains(search, ignoreCase = true) }, sortField, sortAsc)
+    }
+    val selectedItems = shown.filter { it.uri.toString() in selected }
+
+    fun open(item: SafFileItem) {
+        if (item.isDirectory) go(place.copy(segments = place.segments + item.name))
+        else onOpenFile(item.uri, item.name, item.mimeType)
+    }
+
+    fun openKnown(folder: KnownFolder) {
+        val granted = ExplorerPolicy.grantedTreeFor(folder.docId, grantedTrees)
+        if (granted != null) go(ExplorerPlace(granted, emptyList())) else {
+            go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
+            pendingGrant = folder
+        }
+    }
+
+    fun paste() {
+        val (srcItems, isMove) = clipboard ?: return
+        val target = currentDoc ?: return
+        val files = srcItems.filter { !it.isDirectory }
+        if (files.size < srcItems.size) onStatusMessage("Folders can't be copied yet; copying the files only.")
+        if (files.isEmpty()) return
+        transferJob = scope.launch {
+            try {
+                files.forEachIndexed { i, item ->
+                    progressLabel = "${if (isMove) "Moving" else "Copying"} ${item.name} (${i + 1} of ${files.size})"
+                    progressCopied = 0L; progressTotal = item.sizeBytes
+                    when (val r = fileRepository.transferFileToFolder(item, target, isMove) { c, t -> progressCopied = c; progressTotal = t }) {
+                        is FileTransferResult.Success -> onStatusMessage(r.message)
+                        is FileTransferResult.PartialSuccess -> onStatusMessage(r.warning)
+                        is FileTransferResult.Failure -> onStatusMessage(r.error)
+                    }
+                }
+                if (isMove) clipboard = null
+            } catch (_: CancellationException) {
+                onStatusMessage("Transfer cancelled. Unfinished copies were removed; originals are untouched.")
+            } finally {
+                progressLabel = null
+                transferJob = null
+                reloadKey++
+            }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        val narrow = maxWidth < 620.dp
+        val showType = maxWidth >= 760.dp
+        Column(Modifier.fillMaxSize()) {
+            // ── Toolbar: New ▾ | Cut Copy Paste Rename Delete | Sort ▾ ── breadcrumb ── search
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())
+                ) {
+                    Box {
+                        ToolbarButton(Icons.Default.Add, "New", enabled = currentDoc != null, showLabel = true) { showNewMenu = true }
+                        DropdownMenu(expanded = showNewMenu, onDismissRequest = { showNewMenu = false }) {
+                            DropdownMenuItem(text = { Text("Folder") }, leadingIcon = { Icon(Icons.Default.Folder, null, tint = FolderYellow) },
+                                onClick = { showNewMenu = false; newItemName = "New folder"; newItemDialog = true })
+                            DropdownMenuItem(text = { Text("Text document") }, leadingIcon = { Icon(Icons.Default.Description, null) },
+                                onClick = { showNewMenu = false; newItemName = "New Text Document.txt"; newItemDialog = false })
+                        }
+                    }
+                    VerticalDivider(Modifier.height(24.dp).padding(horizontal = 6.dp))
+                    ToolbarButton(Icons.Default.ContentCut, "Cut", enabled = selectedItems.isNotEmpty(), showLabel = !narrow) {
+                        clipboard = selectedItems to true; onStatusMessage("Cut ${selectedItems.size} item(s). Open a folder and Paste.")
+                    }
+                    ToolbarButton(Icons.Default.ContentCopy, "Copy", enabled = selectedItems.isNotEmpty(), showLabel = !narrow) {
+                        clipboard = selectedItems to false; onStatusMessage("Copied ${selectedItems.size} item(s). Open a folder and Paste.")
+                    }
+                    ToolbarButton(Icons.Default.ContentPaste, "Paste", enabled = clipboard != null && currentDoc != null && progressLabel == null, showLabel = !narrow) { paste() }
+                    ToolbarButton(Icons.Default.DriveFileRenameOutline, "Rename", enabled = selectedItems.size == 1, showLabel = false) {
+                        renameTarget = selectedItems.first(); renameInput = selectedItems.first().name
+                    }
+                    ToolbarButton(Icons.Default.Delete, "Delete", enabled = selectedItems.isNotEmpty(), showLabel = false) {
+                        deleteTargets = selectedItems
+                    }
+                    VerticalDivider(Modifier.height(24.dp).padding(horizontal = 6.dp))
+                    Box {
+                        ToolbarButton(Icons.Default.SwapVert, "Sort", enabled = !isThisPc, showLabel = true) { showSortMenu = true }
+                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                            listOf(ExplorerSortField.NAME to "Name", ExplorerSortField.DATE to "Date modified", ExplorerSortField.TYPE to "Type", ExplorerSortField.SIZE to "Size").forEach { (f, l) ->
+                                DropdownMenuItem(text = { Text((if (sortField == f) "• " else "   ") + l) }, onClick = { sortField = f; showSortMenu = false })
+                            }
+                            HorizontalDivider()
+                            DropdownMenuItem(text = { Text((if (sortAsc) "• " else "   ") + "Ascending") }, onClick = { sortAsc = true; showSortMenu = false })
+                            DropdownMenuItem(text = { Text((if (!sortAsc) "• " else "   ") + "Descending") }, onClick = { sortAsc = false; showSortMenu = false })
+                        }
+                    }
+                }
+                IconButton(onClick = { reloadKey++ }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", modifier = Modifier.size(18.dp))
+                }
+            }
+            // ── Address row: Back, Forward, Up, breadcrumb, search
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, bottom = 6.dp)
+            ) {
+                IconButton(onClick = {
+                    backStack.lastOrNull()?.let { prev -> forwardStack = listOf(place) + forwardStack; backStack = backStack.dropLast(1); go(prev, remember = false) }
+                }, enabled = backStack.isNotEmpty(), modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = {
+                    forwardStack.firstOrNull()?.let { nxt -> backStack = backStack + place; forwardStack = forwardStack.drop(1); go(nxt, remember = false) }
+                }, enabled = forwardStack.isNotEmpty(), modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = {
+                    if (place.segments.isNotEmpty()) go(place.copy(segments = place.segments.dropLast(1)))
+                    else if (!isThisPc) go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
+                }, enabled = !isThisPc, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.ArrowUpward, contentDescription = "Up", modifier = Modifier.size(18.dp))
+                }
+                // Breadcrumb: This PC > Documents > Reports (each part clickable)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                ) {
+                    Icon(Icons.Default.Laptop, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    Crumb("This PC") { go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList())) }
+                    if (!isThisPc) {
+                        CrumbSep()
+                        Crumb(rootLabel) { go(place.copy(segments = emptyList())) }
+                        place.segments.forEachIndexed { i, seg ->
+                            CrumbSep()
+                            Crumb(seg) { go(place.copy(segments = place.segments.take(i + 1))) }
+                        }
+                    }
+                }
+                if (!narrow) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .width(200.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Box(Modifier.weight(1f)) {
+                            if (search.isEmpty()) Text(if (isThisPc) "Search" else "Search $rootLabel", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            BasicTextField(
+                                value = search,
+                                onValueChange = { search = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                // ── Left navigation pane
+                Column(
+                    Modifier
+                        .width(if (narrow) 56.dp else 210.dp)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 6.dp, horizontal = 6.dp)
+                ) {
+                    if (!narrow) NavHeader("Quick access", Icons.Default.Star)
+                    authorizedTreeUri?.takeIf { main -> ExplorerPolicy.knownFolders.none { ExplorerPolicy.grantedTreeFor(it.docId, listOf(main)) != null } }?.let { main ->
+                        NavItem(Icons.Default.Folder, FolderYellow, DocumentFile.fromTreeUri(context, Uri.parse(main))?.name ?: "Main folder", narrow, place.rootUri == main) {
+                            go(ExplorerPlace(main, emptyList()))
+                        }
+                    }
+                    ExplorerPolicy.knownFolders.forEach { f ->
+                        val granted = ExplorerPolicy.grantedTreeFor(f.docId, grantedTrees)
+                        NavItem(f.icon, f.tint, f.label, narrow, granted != null && place.rootUri == granted) { openKnown(f) }
+                    }
+                    storageLocations.filter { loc -> !loc.isExternalDrive && loc.uri != authorizedTreeUri &&
+                        ExplorerPolicy.knownFolders.none { ExplorerPolicy.grantedTreeFor(it.docId, listOf(loc.uri)) != null } }
+                        .forEach { loc ->
+                            NavItem(Icons.Default.Folder, FolderYellow, loc.label.substringAfterLast(" / "), narrow, place.rootUri == loc.uri) {
+                                go(ExplorerPlace(loc.uri, emptyList()))
+                            }
+                        }
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    NavItem(Icons.Default.Laptop, MaterialTheme.colorScheme.primary, "This PC", narrow, isThisPc) {
+                        go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
+                    }
+                    storageLocations.filter { it.isExternalDrive }.forEach { loc ->
+                        NavItem(Icons.Default.Usb, Color(0xFF90A4AE), loc.label, narrow, place.rootUri == loc.uri, indent = true) {
+                            go(ExplorerPlace(loc.uri, emptyList()))
+                        }
+                    }
+                }
+                VerticalDivider()
+
+                // ── Main area
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    if (isThisPc) {
+                        ThisPcView(
+                            pendingGrant = pendingGrant,
+                            grantedTrees = grantedTrees,
+                            onOpenKnown = { openKnown(it) },
+                            onGrant = { f ->
+                                onRequestFolderGrant(DocumentsContract.buildDocumentUri(ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY, f.docId))
+                            },
+                            onOpenDrive = { d ->
+                                if (d.isInternal) {
+                                    if (authorizedTreeUri != null) go(ExplorerPlace(authorizedTreeUri, emptyList()))
+                                    else onRequestFolderGrant(null)
+                                } else {
+                                    val loc = storageLocations.firstOrNull { it.isExternalDrive && it.label.startsWith(d.label, ignoreCase = true) }
+                                        ?: storageLocations.firstOrNull { it.isExternalDrive }
+                                    if (loc != null) go(ExplorerPlace(loc.uri, emptyList())) else onOpenExternalDrive(d)
+                                }
+                            },
+                            refreshKey = storageLocations
+                        )
+                    } else if (currentDoc == null) {
+                        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("This location is not available.", style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "The drive may have been removed, or Android's permission for it has expired. Allow it again to continue.",
+                                style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(onClick = { onRequestFolderGrant(null) }) { Text("Choose folder…") }
+                        }
+                    } else {
+                        // Column headers (click to sort, again to reverse)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            fun header(field: ExplorerSortField) { if (sortField == field) sortAsc = !sortAsc else { sortField = field; sortAsc = true } }
+                            HeaderCell("Name", sortField == ExplorerSortField.NAME, sortAsc, Modifier.weight(1f)) { header(ExplorerSortField.NAME) }
+                            HeaderCell("Date modified", sortField == ExplorerSortField.DATE, sortAsc, Modifier.width(if (narrow) 112.dp else 150.dp)) { header(ExplorerSortField.DATE) }
+                            if (showType) HeaderCell("Type", sortField == ExplorerSortField.TYPE, sortAsc, Modifier.width(130.dp)) { header(ExplorerSortField.TYPE) }
+                            HeaderCell("Size", sortField == ExplorerSortField.SIZE, sortAsc, Modifier.width(72.dp), alignEnd = true) { header(ExplorerSortField.SIZE) }
+                        }
+                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
+                        if (shown.isEmpty()) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    when {
+                                        loading -> "Loading…"
+                                        search.isNotBlank() -> "No items match your search."
+                                        else -> "This folder is empty."
+                                    },
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else LazyColumn(Modifier.fillMaxSize()) {
+                            items(shown, key = { it.uri.toString() }) { item ->
+                                val key = item.uri.toString()
+                                val isSel = key in selected
+                                Box {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                                            .pointerInput(key) {
+                                                awaitPointerEventScope {
+                                                    while (true) {
+                                                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                                                        if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
+                                                            e.changes.forEach { it.consume() }
+                                                            if (!isSel) selected = setOf(key)
+                                                            menuFor = key
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            .combinedClickable(
+                                                onClick = { if (isSel && selected.size == 1) open(item) else selected = setOf(key) },
+                                                onDoubleClick = { open(item) },
+                                                onLongClick = { if (!isSel) selected = setOf(key); menuFor = key }
+                                            )
+                                            .padding(horizontal = 6.dp, vertical = 7.dp)
+                                    ) {
+                                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                            val (ic, tint) = iconFor(item)
+                                            Icon(ic, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Text(ExplorerPolicy.formatDate(item.lastModified), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                                            modifier = Modifier.width(if (narrow) 112.dp else 150.dp))
+                                        if (showType) Text(ExplorerPolicy.typeOf(item), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.width(130.dp))
+                                        Text(ExplorerPolicy.formatSize(item), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
+                                            modifier = Modifier.width(72.dp))
+                                    }
+                                    DropdownMenu(expanded = menuFor == key, onDismissRequest = { menuFor = null }) {
+                                        val targets = if (isSel) selectedItems.ifEmpty { listOf(item) } else listOf(item)
+                                        DropdownMenuItem(text = { Text("Open") }, onClick = { menuFor = null; open(item) })
+                                        DropdownMenuItem(text = { Text("Cut") }, onClick = { menuFor = null; clipboard = targets to true })
+                                        DropdownMenuItem(text = { Text("Copy") }, onClick = { menuFor = null; clipboard = targets to false })
+                                        if (targets.size == 1) DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renameTarget = item; renameInput = item.name })
+                                        DropdownMenuItem(text = { Text("Delete") }, onClick = { menuFor = null; deleteTargets = targets })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Status bar: item count, selection, copy/move progress with Cancel
+            HorizontalDivider()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                val label = progressLabel
+                if (label != null) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            label + if (progressTotal > 0) "  •  ${(progressCopied * 100 / progressTotal).coerceIn(0, 100)}%" else "",
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        if (progressTotal > 0) {
+                            LinearProgressIndicator(progress = { (progressCopied.toFloat() / progressTotal).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        } else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(onClick = { transferJob?.cancel() }) { Text("Cancel") }
+                } else {
+                    Text(
+                        if (isThisPc) "This PC" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
+                            (if (selected.isNotEmpty()) "    ${selected.size} selected" else "") +
+                            (clipboard?.let { "    ${it.first.size} on clipboard (${if (it.second) "cut" else "copy"})" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+
+    // ── Dialogs
+    newItemDialog?.let { isFolder ->
+        AlertDialog(
+            onDismissRequest = { newItemDialog = null },
+            title = { Text(if (isFolder) "New folder" else "New text document") },
+            text = { OutlinedTextField(value = newItemName, onValueChange = { newItemName = it }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val parent = currentDoc
+                    val name = newItemName.trim()
+                    newItemDialog = null
+                    if (parent != null && name.isNotEmpty()) scope.launch {
+                        val ok = if (isFolder) fileRepository.createFolder(parent, name)
+                        else withContext(Dispatchers.IO) { parent.createFile("text/plain", name.removeSuffix(".txt")) != null }
+                        onStatusMessage(if (ok) "Created '$name'." else "Couldn't create '$name' here.")
+                        reloadKey++
+                    }
+                }) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { newItemDialog = null }) { Text("Cancel") } }
+        )
+    }
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename") },
+            text = { OutlinedTextField(value = renameInput, onValueChange = { renameInput = it }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val newName = renameInput.trim()
+                    renameTarget = null
+                    if (newName.isNotEmpty() && newName != target.name) scope.launch {
+                        val ok = fileRepository.renameItem(target.uri, newName)
+                        onStatusMessage(if (ok) "Renamed to '$newName'." else "Couldn't rename '${target.name}'.")
+                        reloadKey++
+                    }
+                }) { Text("Rename") }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }
+        )
+    }
+    if (deleteTargets.isNotEmpty()) {
+        val targets = deleteTargets
+        AlertDialog(
+            onDismissRequest = { deleteTargets = emptyList() },
+            title = { Text("Delete ${if (targets.size == 1) "'${targets.first().name}'" else "${targets.size} items"}?") },
+            text = { Text("This deletes permanently. Android doesn't give apps a shared Recycle Bin, so it can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteTargets = emptyList()
+                    scope.launch {
+                        val done = targets.count { fileRepository.deleteItem(it.uri) }
+                        onStatusMessage("Deleted $done of ${targets.size} item(s).")
+                        reloadKey++
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTargets = emptyList() }) { Text("Cancel") } }
+        )
+    }
+}
+
+private val FolderYellow = Color(0xFFF2C14E)
+
+private fun iconFor(item: SafFileItem): Pair<ImageVector, Color> {
+    if (item.isDirectory) return Icons.Default.Folder to FolderYellow
+    return when (item.name.substringAfterLast('.', "").lowercase()) {
+        "pdf" -> Icons.Default.PictureAsPdf to Color(0xFFE5534B)
+        "jpg", "jpeg", "png", "webp", "heic", "gif" -> Icons.Default.Image to Color(0xFF81C784)
+        "mp4", "mkv", "mov" -> Icons.Default.Movie to Color(0xFFBA68C8)
+        "mp3", "m4a", "wav", "flac" -> Icons.Default.MusicNote to Color(0xFFF06292)
+        "xls", "xlsx", "csv" -> Icons.Default.TableChart to Color(0xFF4CAF50)
+        "doc", "docx", "txt", "md" -> Icons.Default.Description to Color(0xFF6CA8FF)
+        "zip", "rar", "7z" -> Icons.Default.FolderZip to Color(0xFFF2C14E)
+        else -> Icons.Default.InsertDriveFile to Color(0xFFB0BEC5)
+    }
+}
+
+@Composable
+private fun ToolbarButton(icon: ImageVector, label: String, enabled: Boolean, showLabel: Boolean, onClick: () -> Unit) {
+    val alpha = if (enabled) 1f else 0.38f
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .semantics { contentDescription = label }
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 7.dp)
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+        if (showLabel) {
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+        }
+    }
+}
+
+@Composable
+private fun Crumb(text: String, onClick: () -> Unit) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onClick).padding(horizontal = 5.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun CrumbSep() {
+    Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun NavHeader(text: String, icon: ImageVector) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, top = 2.dp, bottom = 4.dp)) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFF6CA8FF))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun NavItem(icon: ImageVector, tint: Color, label: String, iconOnly: Boolean, selected: Boolean, indent: Boolean = false, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 1.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
+            .semantics { contentDescription = label }
+            .clickable(onClick = onClick)
+            .padding(start = if (indent && !iconOnly) 22.dp else 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        if (!iconOnly) {
+            Spacer(Modifier.width(10.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun HeaderCell(text: String, active: Boolean, asc: Boolean, modifier: Modifier, alignEnd: Boolean = false, onClick: () -> Unit) {
+    Text(
+        text + if (active) (if (asc) "  ▲" else "  ▼") else "",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+        maxLines = 1,
+        modifier = modifier.clickable(onClick = onClick)
+    )
+}
+
+/** "This PC": Folders (Documents, Downloads, ...) and "Devices and drives" with capacity bars. */
+@Composable
+private fun ThisPcView(
+    pendingGrant: KnownFolder?,
+    grantedTrees: List<String>,
+    onOpenKnown: (KnownFolder) -> Unit,
+    onGrant: (KnownFolder) -> Unit,
+    onOpenDrive: (DriveCapacity) -> Unit,
+    refreshKey: Any?
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp)) {
+        pendingGrant?.let { f ->
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Allow FoldDesk to open ${f.label}", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (f.docId == "primary:Download")
+                            "Android doesn't let any app open the whole Download folder. Tap Allow, open Download and pick a folder inside it " +
+                                "(or create one), then tap \"Use this folder\"."
+                        else "Android asks once. Tap Allow, check that ${f.label} is open, then tap \"Use this folder\" and Allow.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(onClick = { onGrant(f) }) { Text("Allow…") }
+                }
+            }
+        }
+        Text("Folders", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
+        val rows = ExplorerPolicy.knownFolders.chunked(3)
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                row.forEach { f ->
+                    val granted = ExplorerPolicy.grantedTreeFor(f.docId, grantedTrees) != null
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                            .semantics { contentDescription = "Folder ${f.label}" }
+                            .clickable { onOpenKnown(f) }
+                            .padding(10.dp)
+                    ) {
+                        Icon(Icons.Default.Folder, contentDescription = null, tint = FolderYellow, modifier = Modifier.size(34.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(f.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            Text(if (granted) "Phone storage" else "Tap to allow", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        DevicesAndDrivesSection(onOpenDrive = onOpenDrive, refreshKey = refreshKey)
+    }
+}
+

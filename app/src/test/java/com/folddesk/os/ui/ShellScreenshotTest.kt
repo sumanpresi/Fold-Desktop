@@ -108,6 +108,22 @@ class ShellScreenshotTest {
     }
 
     @Test
+    fun windows11FileExplorer() {
+        settle()
+        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+        compose.runOnUiThread {
+            vm.setShellStyle("windows11")
+            vm.windows.value.forEach { vm.closeWindow(it.id) }
+            vm.openThisPc()
+        }
+        settle()
+        save("11_file_explorer_this_pc")
+        compose.onNodeWithContentDescription("Folder Documents").assertExists()
+        compose.onNodeWithContentDescription("New").assertExists()
+        compose.onNodeWithContentDescription("Sort").assertExists()
+    }
+
+    @Test
     fun windows11LightStyle() {
         settle()
         val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]

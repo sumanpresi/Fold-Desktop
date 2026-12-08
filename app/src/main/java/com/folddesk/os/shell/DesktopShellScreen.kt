@@ -167,6 +167,7 @@ fun DesktopShellScreen(
     onRequestPickWallpaper: () -> Unit,
     onRequestDriveAccess: (android.content.Intent) -> Unit = {},
     onRequestAddLocation: () -> Unit = {},
+    onRequestFolderGrant: (android.net.Uri?) -> Unit = { onRequestAddLocation() },
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {}
 ) {
@@ -509,8 +510,14 @@ fun DesktopShellScreen(
                 if (preferences.showDesktopIcons && !hideShortcutsForTiling) {
                     // Freely arranged icons: drag to any spot (saved per desktop), drop on the taskbar to pin.
                     // Long-press an icon for options. Attached USB drives / SD cards appear here too.
-                    val tileW = if (preferences.compactShortcutGrid) 76.dp else 84.dp
-                    val tileH = (preferences.shortcutIconSizeDp + 66).dp
+                    // Windows 11 styles use PC-sized desktop icons (about 1.5x) on a wider grid.
+                    val deskIconDp = if (win11Shell) (preferences.shortcutIconSizeDp * 1.5f).toInt() else preferences.shortcutIconSizeDp
+                    val tileW = when {
+                        win11Shell -> if (preferences.compactShortcutGrid) 92.dp else 104.dp
+                        preferences.compactShortcutGrid -> 76.dp
+                        else -> 84.dp
+                    }
+                    val tileH = (deskIconDp + 66).dp
                     val appByKey = desktopItems.associateBy { it.key }
                     val driveByKey = drives.associateBy { it.key }
                     val systemIcons = if (win11Shell) listOf(THIS_PC_KEY, RECYCLE_BIN_KEY) else emptyList()
@@ -540,7 +547,7 @@ fun DesktopShellScreen(
                                 ref = ref,
                                 label = viewModel.labelFor(ref),
                                 installedApps = installedApps,
-                                iconSizeDp = preferences.shortcutIconSizeDp,
+                                iconSizeDp = deskIconDp,
                                 isFavorite = favoriteRefs.any { it.key == ref.key },
                                 isPinned = pinnedRefs.any { it.key == ref.key },
                                 onOpen = { viewModel.launchApp(ref) },
@@ -556,23 +563,23 @@ fun DesktopShellScreen(
                                 label = "This PC",
                                 icon = Icons.Default.Computer,
                                 tint = Color(0xFF8FD0FF),
-                                iconSizeDp = preferences.shortcutIconSizeDp,
-                                onOpen = { viewModel.openFolderApp() }
+                                iconSizeDp = deskIconDp,
+                                onOpen = { viewModel.openThisPc() }
                             )
                             key == RECYCLE_BIN_KEY -> DesktopSystemTile(
                                 label = "Recycle Bin",
                                 icon = Icons.Outlined.Delete,
                                 tint = Color(0xFFD6DDE8),
-                                iconSizeDp = preferences.shortcutIconSizeDp,
+                                iconSizeDp = deskIconDp,
                                 onOpen = { viewModel.openRecycleBin() }
                             )
                             drive != null -> DesktopDriveTile(
                                 label = drive.label,
-                                iconSizeDp = preferences.shortcutIconSizeDp,
+                                iconSizeDp = deskIconDp,
                                 onOpen = { viewModel.openDrive(drive)?.let(onRequestDriveAccess) },
                                 onEject = { viewModel.ejectDrive(drive) }
                             )
-                            else -> DesktopAddTile(iconSizeDp = preferences.shortcutIconSizeDp) { showAddAppDialog = true }
+                            else -> DesktopAddTile(iconSizeDp = deskIconDp) { showAddAppDialog = true }
                         }
                     }
                 }
@@ -717,7 +724,21 @@ fun DesktopShellScreen(
                             onClose = { viewModel.closeWindow(win.id) }
                         ) {
                             when (win.appType) {
-                                InternalAppType.FILE_MANAGER -> FileManagerWindow(
+                                InternalAppType.FILE_MANAGER -> if (win11Shell) com.folddesk.os.files.ExplorerWindow(
+                                    authorizedTreeUri = preferences.safTreeUri,
+                                    payload = win.payload,
+                                    fileRepository = viewModel.fileRepository,
+                                    onPayloadChange = { t -> viewModel.updateWindowPayload(win.id, t) },
+                                    onOpenFile = { uri, name, mime -> viewModel.openFileWithDefault(uri, name, mime) },
+                                    onStatusMessage = { viewModel.pushNotification(it) },
+                                    storageLocations = remember(storageLocationsVersion, drives) { viewModel.storageLocations() },
+                                    onRequestFolderGrant = onRequestFolderGrant,
+                                    onOpenExternalDrive = { cap ->
+                                        val d = drives.firstOrNull { it.label.equals(cap.label, ignoreCase = true) } ?: drives.firstOrNull()
+                                        val intent = d?.let { viewModel.openDrive(it) }
+                                        if (intent != null) onRequestDriveAccess(intent) else onRequestAddLocation()
+                                    }
+                                ) else FileManagerWindow(
                                     authorizedTreeUri = preferences.safTreeUri,
                                     payload = win.payload,
                                     fileRepository = viewModel.fileRepository,

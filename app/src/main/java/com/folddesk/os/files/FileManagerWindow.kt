@@ -101,7 +101,7 @@ fun FileManagerWindow(
 
     // Each pane can show a different location (main folder, USB drive, SD card, other granted folders),
     // so files can be copied or moved between them with the progress bar below.
-    val leftRoot = payload.leftRootUri ?: authorizedTreeUri
+    val leftRoot = payload.leftRootUri?.takeIf { it != ExplorerPolicy.THIS_PC } ?: authorizedTreeUri
     val rightRoot = payload.rightRootUri ?: authorizedTreeUri
     val hasValidPermission = remember(leftRoot) {
         fileRepository.hasPersistedTreePermission(leftRoot)

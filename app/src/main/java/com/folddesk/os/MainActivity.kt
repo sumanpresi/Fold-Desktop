@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
-            viewModel.pushNotification("Added storage location. Pick it from the location menu in File Manager.")
+            viewModel.pushNotification("Folder added. It now appears in File Explorer and the File Manager location menu.")
             viewModel.bumpStorageLocations()
         }
     }
@@ -183,6 +183,7 @@ class MainActivity : ComponentActivity() {
                     onRequestPickWallpaper = { wallpaperPickerLauncher.launch(arrayOf("image/*")) },
                     onRequestDriveAccess = { intent -> runCatching { driveAccessLauncher.launch(intent) } },
                     onRequestAddLocation = { addLocationLauncher.launch(null) },
+                    onRequestFolderGrant = { uri -> runCatching { addLocationLauncher.launch(uri) } },
                     onExportBackup = {
                         val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
                         exportBackupLauncher.launch("FoldDesk-backup-$stamp.zip")

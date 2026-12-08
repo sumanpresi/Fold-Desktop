@@ -827,6 +827,14 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         else openWindow(InternalAppType.FILE_MANAGER)
     }
 
+    /** Desktop "This PC" icon: File Explorer opened on This PC (drives and folders), unless another app handles folders. */
+    fun openThisPc() {
+        val handler = defaultHandlers()[FileCategory.FOLDER] ?: DefaultHandler.BUILT_IN
+        if (handler.startsWith("pkg:")) launchApp(AppRef.Android(handler.removePrefix("pkg:")))
+        else openWindow(InternalAppType.FILE_MANAGER, customTitle = "This PC",
+            payload = WindowPayload(leftRootUri = com.folddesk.os.files.ExplorerPolicy.THIS_PC))
+    }
+
     /** Multiple desktops: each desktop is a workspace with its own windows, icons and layout. */
     fun createDesktop() {
         val n = workspaces.value.count { !it.isBuiltIn } + 1
