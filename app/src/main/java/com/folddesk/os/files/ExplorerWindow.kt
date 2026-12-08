@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
@@ -294,6 +295,17 @@ fun ExplorerWindow(
         val f = awaitingGrant ?: return@LaunchedEffect
         ExplorerPolicy.grantedTreeFor(f.docId, grantedTrees)?.let { awaitingGrant = null; go(ExplorerPlace(it, emptyList())) }
     }
+    var thisPcOpen by remember { mutableStateOf(true) }
+    var phoneOpen by remember { mutableStateOf(false) }
+    val phoneFolderUris = remember(grantedTrees) {
+        grantedTrees.filter { uri ->
+            runCatching { Uri.parse(uri).authority == ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY &&
+                DocumentsContract.getTreeDocumentId(Uri.parse(uri)).startsWith("primary:") }.getOrDefault(false)
+        }
+    }
+    fun phoneFolderLabel(uri: String): String =
+        ExplorerPolicy.knownFolders.firstOrNull { ExplorerPolicy.grantedTreeFor(it.docId, listOf(uri)) != null }?.label
+            ?: runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(uri)).substringAfter(':').substringAfterLast('/').ifBlank { "Phone storage" } }.getOrDefault("Folder")
     // Capacity for the "Phone storage" entry in the navigation pane, like Samsung My Files.
     val phoneDrive = remember(storageLocations) { DriveCapacities.read(context).firstOrNull { it.isInternal } }
 
@@ -600,17 +612,26 @@ fun ExplorerWindow(
                                 })
                         }
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                    NavItem(Icons.Default.Laptop, MaterialTheme.colorScheme.primary, "This PC", narrow, isThisPc) {
+                    // Expandable tree like the PC: ▸ This PC ▸ Phone storage ▸ folders, then drives
+                    NavItem(Icons.Default.Laptop, MaterialTheme.colorScheme.primary, "This PC", narrow, isThisPc, chevron = if (narrow) null else thisPcOpen,
+                        onChevron = { thisPcOpen = !thisPcOpen }) {
                         go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
                     }
-                    NavItem(
-                        Icons.Default.PhoneAndroid, Color(0xFF4FC3F7), "Phone storage", narrow,
-                        isPhone, indent = true,
-                        sub = phoneDrive?.takeIf { it.totalBytes > 0 }?.let { "${formatGb(it.totalBytes - it.freeBytes)} / ${formatGb(it.totalBytes)}" }
-                    ) { go(ExplorerPlace(ExplorerPolicy.PHONE, emptyList())) }
-                    storageLocations.filter { it.isExternalDrive }.forEach { loc ->
-                        NavItem(Icons.Default.Usb, Color(0xFF90A4AE), loc.label, narrow, place.rootUri == loc.uri, indent = true) {
-                            go(ExplorerPlace(loc.uri, emptyList()))
+                    if (thisPcOpen) {
+                        NavItem(
+                            Icons.Default.PhoneAndroid, Color(0xFF4FC3F7), "Phone storage", narrow,
+                            isPhone, indent = true, chevron = if (narrow) null else phoneOpen, onChevron = { phoneOpen = !phoneOpen },
+                            sub = phoneDrive?.takeIf { it.totalBytes > 0 }?.let { "${formatGb(it.totalBytes - it.freeBytes)} / ${formatGb(it.totalBytes)}" }
+                        ) { go(ExplorerPlace(ExplorerPolicy.PHONE, emptyList())) }
+                        if (phoneOpen && !narrow) phoneFolderUris.forEach { uri ->
+                            NavItem(Icons.Default.Folder, FolderYellow, phoneFolderLabel(uri), narrow, place.rootUri == uri, indent = true, extraIndent = true) {
+                                go(ExplorerPlace(uri, emptyList()))
+                            }
+                        }
+                        storageLocations.filter { it.isExternalDrive }.forEach { loc ->
+                            NavItem(Icons.Default.Usb, Color(0xFF90A4AE), loc.label, narrow, place.rootUri == loc.uri, indent = true) {
+                                go(ExplorerPlace(loc.uri, emptyList()))
+                            }
                         }
                     }
                     // Cloud storage, like OneDrive / Google Drive in the PC's navigation pane
@@ -1288,7 +1309,10 @@ private fun NavHeader(text: String, icon: ImageVector) {
 }
 
 @Composable
-private fun NavItem(icon: ImageVector, tint: Color, label: String, iconOnly: Boolean, selected: Boolean, indent: Boolean = false, sub: String? = null, onClick: () -> Unit) {
+private fun NavItem(
+    icon: ImageVector, tint: Color, label: String, iconOnly: Boolean, selected: Boolean, indent: Boolean = false, sub: String? = null,
+    chevron: Boolean? = null, onChevron: () -> Unit = {}, extraIndent: Boolean = false, onClick: () -> Unit
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1298,8 +1322,22 @@ private fun NavItem(icon: ImageVector, tint: Color, label: String, iconOnly: Boo
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
             .semantics { contentDescription = label }
             .clickable(onClick = onClick)
-            .padding(start = if (indent && !iconOnly) 22.dp else 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+            .padding(start = when { iconOnly -> 10.dp; extraIndent -> 40.dp; indent -> 22.dp; else -> 4.dp }, end = 8.dp, top = 8.dp, bottom = 8.dp)
     ) {
+        if (!iconOnly) {
+            // Tree arrow (▸ / ▾) like the PC's navigation pane; blank space keeps items aligned.
+            Box(
+                Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).then(if (chevron != null) Modifier.clickable(onClick = onChevron) else Modifier),
+                contentAlignment = Alignment.Center
+            ) {
+                if (chevron != null) Icon(
+                    if (chevron) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                    contentDescription = if (chevron) "Collapse $label" else "Expand $label",
+                    modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+        }
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         if (!iconOnly) {
             Spacer(Modifier.width(10.dp))
@@ -1379,6 +1417,9 @@ private fun ThisPcView(
                 }
             }
         }
+        // Like Windows "This PC": Devices and drives (with capacity bars) first, then Folders.
+        DevicesAndDrivesSection(onOpenDrive = onOpenDrive, refreshKey = refreshKey)
+        Spacer(Modifier.height(10.dp))
         Text("Folders", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
         val rows = ExplorerPolicy.knownFolders.chunked(3)
         rows.forEach { row ->
@@ -1406,8 +1447,6 @@ private fun ThisPcView(
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        DevicesAndDrivesSection(onOpenDrive = onOpenDrive, refreshKey = refreshKey)
         Spacer(Modifier.height(10.dp))
         Text("Cloud storage", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
         cloudProviders.chunked(3).forEach { row ->
