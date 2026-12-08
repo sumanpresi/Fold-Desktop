@@ -127,6 +127,28 @@ class ShellScreenshotTest {
     }
 
     @Test
+    fun windows11QuickSettingsAndNotifications() {
+        settle()
+        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+        compose.runOnUiThread {
+            vm.setShellStyle("windows11")
+            vm.windows.value.forEach { vm.closeWindow(it.id) }
+        }
+        settle()
+        compose.onNodeWithContentDescription("Quick settings", substring = true).performClick()
+        settle()
+        save("12_quick_settings")
+        compose.onNodeWithContentDescription("Volume").assertExists()
+        compose.onNodeWithContentDescription("Wi-Fi").assertExists()
+        compose.onNodeWithContentDescription("Close quick settings").performClick()
+        settle()
+        compose.onNodeWithContentDescription("Notifications (", substring = true).performClick()
+        settle()
+        save("13_notifications")
+        compose.onNodeWithText("Phone notifications").assertExists()
+    }
+
+    @Test
     fun windows11LightStyle() {
         settle()
         val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]

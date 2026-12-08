@@ -160,6 +160,9 @@ fun DesktopTaskbar(
     onClickWindowTab: (DesktopWindow) -> Unit,
     onOpenWorkspaceSwitcher: () -> Unit,
     onToggleNotificationPanel: () -> Unit,
+    onToggleQuickSettings: (() -> Unit)? = null,
+    netKind: com.folddesk.os.system.NetKind = com.folddesk.os.system.NetKind.WIFI,
+    volumeMuted: Boolean = false,
     onPreviousDesktop: () -> Unit = {},
     onNextDesktop: () -> Unit = {},
     installedApps: List<InstalledAppInfo> = emptyList(),
@@ -449,6 +452,28 @@ fun DesktopTaskbar(
                 }
             }
 
+            // Windows 11: Wi-Fi / volume / battery open Quick settings (like the PC), the clock opens notifications
+            if (win11Look && onToggleQuickSettings != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .semantics { contentDescription = "Quick settings: network, volume, battery $batteryPct percent" }
+                        .clickable(onClick = onToggleQuickSettings)
+                        .padding(horizontal = 6.dp, vertical = if (isTouchMode) 8.dp else 4.dp)
+                ) {
+                    if (!compact) {
+                        Icon(com.folddesk.os.system.netIcon(netKind), contentDescription = null, modifier = Modifier.size(17.dp))
+                        Icon(com.folddesk.os.system.volumeIcon(volumeMuted), contentDescription = null, modifier = Modifier.size(17.dp))
+                    }
+                    Text(
+                        "$batteryPct%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isCharging) FoldDeskSuccess else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
             // System tray: battery, two-line clock, notifications with badge
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -459,7 +484,9 @@ fun DesktopTaskbar(
                     .clickable(onClick = onToggleNotificationPanel)
                     .padding(horizontal = 6.dp, vertical = if (isTouchMode) 8.dp else 4.dp)
             ) {
-                if (win11Look) {
+                if (win11Look && onToggleQuickSettings != null) {
+                    // shown in the Quick settings group
+                } else if (win11Look) {
                     if (!compact) {
                         Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(17.dp))
                         Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(17.dp))

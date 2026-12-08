@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -191,6 +192,9 @@ fun DesktopShellScreen(
 
     var showStartMenu by remember { mutableStateOf(false) }
     var showNotifications by remember { mutableStateOf(false) }
+    var showQuickSettings by remember { mutableStateOf(false) }
+    val systemStatus = com.folddesk.os.system.rememberSystemStatus()
+    val phoneNotifications by com.folddesk.os.system.PhoneNotificationListener.items.collectAsState()
     var showDesktopContextMenu by remember { mutableStateOf(false) }
     var showWorkspaceSwitcher by remember { mutableStateOf(false) }
     var showWindowOverview by remember { mutableStateOf(false) }
@@ -1036,7 +1040,7 @@ fun DesktopShellScreen(
 
                 // Notification & Status Panel
                 if (showNotifications) {
-                    val panelWidth = (deskW - 20f).coerceIn(240f, 330f).dp
+                    val panelWidth = (deskW - 20f).coerceIn(260f, 380f).dp
                     Surface(
                         tonalElevation = 12.dp,
                         shape = RoundedCornerShape(14.dp),
@@ -1044,30 +1048,37 @@ fun DesktopShellScreen(
                             .align(Alignment.BottomEnd)
                             .padding(10.dp)
                             .width(panelWidth)
-                            .height(360.dp)
+                            .heightIn(max = 620.dp)
                             .zIndex(OVERLAY_Z + 2f)
                     ) {
-                        Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("System & Notifications", fontWeight = FontWeight.Bold)
-                                TextButton(onClick = { viewModel.clearNotifications() }) { Text("Clear") }
+                                Text("Notifications", fontWeight = FontWeight.Bold)
+                                Text(
+                                    java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(java.util.Date()),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            Text(
-                                text = "Mode: ${effectiveInputMode.name} • ${displayState.formFactor.name} (${displayState.posture.name}) • Battery: $batteryPct%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            com.folddesk.os.system.PhoneNotificationsSection()
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("FoldDesk messages", style = MaterialTheme.typography.labelLarge)
+                                if (notifications.isNotEmpty()) TextButton(onClick = { viewModel.clearNotifications() }) { Text("Clear") }
+                            }
                             if (notifications.isEmpty()) {
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("No recent notifications.", style = MaterialTheme.typography.bodySmall)
-                                }
+                                Text("No recent messages.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 180.dp)) {
                                     items(notifications, key = { it.id }) { item ->
                                         Column {
                                             Text(item.message, style = MaterialTheme.typography.bodySmall)
@@ -1078,6 +1089,26 @@ fun DesktopShellScreen(
                                 }
                             }
                         }
+                    }
+                }
+
+                // Quick settings (Wi-Fi, volume, brightness...), opened from the tray icons
+                if (showQuickSettings) {
+                    Surface(
+                        tonalElevation = 12.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .width((deskW - 20f).coerceIn(260f, 380f).dp)
+                            .zIndex(OVERLAY_Z + 2f)
+                    ) {
+                        com.folddesk.os.system.QuickSettingsPanel(
+                            status = systemStatus,
+                            batteryPct = batteryPct,
+                            isCharging = isCharging,
+                            onClose = { showQuickSettings = false }
+                        )
                     }
                 }
             }
@@ -1123,7 +1154,14 @@ fun DesktopShellScreen(
                     dateLabel = dateLabel,
                     batteryPct = batteryPct,
                     isCharging = isCharging,
-                    notificationCount = notifications.size,
+                    notificationCount = notifications.size + phoneNotifications.size,
+                    netKind = systemStatus.net,
+                    volumeMuted = systemStatus.muted,
+                    onToggleQuickSettings = {
+                        showQuickSettings = !showQuickSettings
+                        showNotifications = false
+                        showStartMenu = false
+                    },
                     onToggleStartMenu = {
                         showStartMenu = !showStartMenu
                         showNotifications = false
@@ -1144,6 +1182,7 @@ fun DesktopShellScreen(
                     onNextDesktop = { viewModel.switchDesktopBy(1) },
                     onToggleNotificationPanel = {
                         showNotifications = !showNotifications
+                        showQuickSettings = false
                         showStartMenu = false
                     }
                 )

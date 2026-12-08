@@ -783,7 +783,7 @@ fun ExplorerWindow(
             HorizontalDivider()
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 36.dp, top = 4.dp, bottom = 4.dp)
             ) {
                 val label = progressLabel
                 if (label != null) {
