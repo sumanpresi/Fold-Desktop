@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
-            viewModel.pushNotification("Folder added. It now appears in File Explorer and the File Manager location menu.")
+            viewModel.pushNotification("Folder added. It now appears in File Explorer.")
             viewModel.bumpStorageLocations()
         }
     }

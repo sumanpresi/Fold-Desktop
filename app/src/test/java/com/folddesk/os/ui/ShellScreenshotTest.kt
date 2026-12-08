@@ -159,7 +159,7 @@ class ShellScreenshotTest {
         }
         settle()
         save("06_windows11_light")
-        compose.onNodeWithContentDescription("Pinned: File Manager", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Pinned: File Explorer", substring = true).assertExists()
     }
 }
 
@@ -184,7 +184,7 @@ class CoverScreenTaskbarTest {
         val bmp = Bitmap.createBitmap(view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         compose.runOnUiThread { view.draw(android.graphics.Canvas(bmp)) }
         File(dir, "07_cover_taskbar.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        compose.onNodeWithContentDescription("Pinned: File Manager", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Pinned: File Explorer", substring = true).assertExists()
     }
 
     @Test

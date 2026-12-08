@@ -132,7 +132,6 @@ import com.folddesk.os.apps.NotesWindow
 import com.folddesk.os.apps.ScratchpadWindow
 import com.folddesk.os.apps.TasksWindow
 import com.folddesk.os.apps.TextEditorWindow
-import com.folddesk.os.files.FileManagerWindow
 import com.folddesk.os.foldable.ScreenFormFactor
 import com.folddesk.os.launcher.AppLauncherWindow
 import com.folddesk.os.settings.SettingsWindow
@@ -549,7 +548,7 @@ fun DesktopShellScreen(
                         when {
                             ref != null -> DesktopAppTile(
                                 ref = ref,
-                                label = viewModel.labelFor(ref).let { if (win11Shell && it == "File Manager") "File Explorer" else it },
+                                label = viewModel.labelFor(ref),
                                 installedApps = installedApps,
                                 iconSizeDp = deskIconDp,
                                 isFavorite = favoriteRefs.any { it.key == ref.key },
@@ -728,7 +727,7 @@ fun DesktopShellScreen(
                             onClose = { viewModel.closeWindow(win.id) }
                         ) {
                             when (win.appType) {
-                                InternalAppType.FILE_MANAGER -> if (win11Shell) com.folddesk.os.files.ExplorerWindow(
+                                InternalAppType.FILE_MANAGER -> com.folddesk.os.files.ExplorerWindow(
                                     authorizedTreeUri = preferences.safTreeUri,
                                     payload = win.payload,
                                     fileRepository = viewModel.fileRepository,
@@ -745,19 +744,8 @@ fun DesktopShellScreen(
                                     onOpenInNewWindow = { root, segs ->
                                         viewModel.openWindow(InternalAppType.FILE_MANAGER,
                                             payload = com.folddesk.os.windowmanager.WindowPayload(leftRootUri = root, leftPanePath = segs))
-                                    }
-                                ) else FileManagerWindow(
-                                    authorizedTreeUri = preferences.safTreeUri,
-                                    payload = win.payload,
-                                    fileRepository = viewModel.fileRepository,
-                                    integrationManager = viewModel.integrationManager,
-                                    onPayloadChange = { t -> viewModel.updateWindowPayload(win.id, t) },
-                                    onRequestAuthorizeFolder = onRequestAuthorizeFolder,
-                                    onOpenInViewer = { uri, name, mime -> viewModel.openFileWithDefault(uri, name, mime) },
-                                    onOpenInEditor = { uri, name -> viewModel.openFileInEditor(uri, name) },
-                                    onStatusMessage = { viewModel.pushNotification(it) },
-                                    storageLocations = remember(storageLocationsVersion, drives) { viewModel.storageLocations() },
-                                    onRequestAddLocation = onRequestAddLocation
+                                    },
+                                    onOpenRecycleBin = { viewModel.openRecycleBin() }
                                 )
                                 InternalAppType.DOCUMENT_VIEWER -> DocumentViewerWindow(
                                     payload = win.payload,

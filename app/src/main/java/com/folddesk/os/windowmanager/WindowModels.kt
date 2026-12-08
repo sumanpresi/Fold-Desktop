@@ -3,7 +3,7 @@ package com.folddesk.os.windowmanager
 import kotlinx.serialization.Serializable
 
 enum class InternalAppType(val defaultTitle: String, val isHeavyResource: Boolean = false) {
-    FILE_MANAGER("File Manager"),
+    FILE_MANAGER("File Explorer"),
     DOCUMENT_VIEWER("Document Viewer", isHeavyResource = true),
     TEXT_EDITOR("Text Editor"),
     WEB_BROWSER("Web Browser", isHeavyResource = true),

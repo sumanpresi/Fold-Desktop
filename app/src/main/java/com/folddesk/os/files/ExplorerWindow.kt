@@ -223,7 +223,8 @@ fun ExplorerWindow(
     storageLocations: List<StorageLocation>,
     onRequestFolderGrant: (Uri?) -> Unit,
     onOpenExternalDrive: (DriveCapacity) -> Unit,
-    onOpenInNewWindow: (rootUri: String, segments: List<String>) -> Unit = { _, _ -> }
+    onOpenInNewWindow: (rootUri: String, segments: List<String>) -> Unit = { _, _ -> },
+    onOpenRecycleBin: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -242,6 +243,7 @@ fun ExplorerWindow(
     var forwardStack by remember { mutableStateOf(listOf<ExplorerPlace>()) }
     var pendingGrant by remember { mutableStateOf<KnownFolder?>(null) }
     var pendingCloud by remember { mutableStateOf<CloudProvider?>(null) }
+    var awaitingGrant by remember { mutableStateOf<KnownFolder?>(null) }
     val cloudProviders = remember(storageLocations) { CloudProviders.discover(context) }
     val cloudLocations = storageLocations.filter { it.isCloud }
 
@@ -265,6 +267,14 @@ fun ExplorerWindow(
             }
             ?: rootDoc?.name ?: "Folder"
     }
+
+    // As soon as Android grants the folder that was asked for, open it.
+    LaunchedEffect(grantedTrees, awaitingGrant) {
+        val f = awaitingGrant ?: return@LaunchedEffect
+        ExplorerPolicy.grantedTreeFor(f.docId, grantedTrees)?.let { awaitingGrant = null; go(ExplorerPlace(it, emptyList())) }
+    }
+    // Capacity for the "Phone storage" entry in the navigation pane, like Samsung My Files.
+    val phoneDrive = remember(storageLocations) { DriveCapacities.read(context).firstOrNull { it.isInternal } }
 
     var items by remember { mutableStateOf<List<SafFileItem>>(emptyList()) }
     var reloadKey by remember { mutableIntStateOf(0) }
@@ -318,10 +328,17 @@ fun ExplorerWindow(
 
     fun openKnown(folder: KnownFolder) {
         val granted = ExplorerPolicy.grantedTreeFor(folder.docId, grantedTrees)
-        if (granted != null) go(ExplorerPlace(granted, emptyList())) else {
+        if (granted != null) { go(ExplorerPlace(granted, emptyList())); return }
+        if (folder.docId == "primary:Download") {
+            // Android 11+ refuses the Download folder itself, so explain first.
             go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
             pendingGrant = folder
+            return
         }
+        // One tap: Android's picker opens right at the folder; after "Use this folder" it opens here.
+        awaitingGrant = folder
+        onStatusMessage("Android asks once: tap \"Use this folder\", then Allow, to open ${folder.label} in File Explorer.")
+        onRequestFolderGrant(DocumentsContract.buildDocumentUri(ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY, folder.docId))
     }
 
     fun toggle(key: String) { selected = if (key in selected) selected - key else selected + key }
@@ -556,6 +573,13 @@ fun ExplorerWindow(
                     NavItem(Icons.Default.Laptop, MaterialTheme.colorScheme.primary, "This PC", narrow, isThisPc) {
                         go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
                     }
+                    NavItem(
+                        Icons.Default.PhoneAndroid, Color(0xFF4FC3F7), "Phone storage", narrow,
+                        authorizedTreeUri != null && place.rootUri == authorizedTreeUri, indent = true,
+                        sub = phoneDrive?.let { "${formatGb(it.totalBytes - it.freeBytes)} / ${formatGb(it.totalBytes)}" }
+                    ) {
+                        if (authorizedTreeUri != null) go(ExplorerPlace(authorizedTreeUri, emptyList())) else onRequestFolderGrant(null)
+                    }
                     storageLocations.filter { it.isExternalDrive }.forEach { loc ->
                         NavItem(Icons.Default.Usb, Color(0xFF90A4AE), loc.label, narrow, place.rootUri == loc.uri, indent = true) {
                             go(ExplorerPlace(loc.uri, emptyList()))
@@ -577,6 +601,8 @@ fun ExplorerWindow(
                     NavItem(Icons.Default.Add, MaterialTheme.colorScheme.onSurfaceVariant, "Add cloud folder…", narrow, false) {
                         onRequestFolderGrant(null)
                     }
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    NavItem(Icons.Default.Delete, MaterialTheme.colorScheme.onSurfaceVariant, "Recycle bin", narrow, false) { onOpenRecycleBin() }
                 }
                 VerticalDivider()
 
@@ -945,6 +971,8 @@ fun ExplorerWindow(
 
 private val FolderYellow = Color(0xFFF2C14E)
 
+private fun formatGb(bytes: Long): String = "%.1f GB".format(bytes / (1024.0 * 1024 * 1024))
+
 private fun hasThumbnail(item: SafFileItem): Boolean = !item.isDirectory &&
     (item.mimeType.startsWith("image/") || item.mimeType.startsWith("video/") ||
         item.name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "heic", "gif", "mp4", "mkv", "mov"))
@@ -1137,7 +1165,7 @@ private fun NavHeader(text: String, icon: ImageVector) {
 }
 
 @Composable
-private fun NavItem(icon: ImageVector, tint: Color, label: String, iconOnly: Boolean, selected: Boolean, indent: Boolean = false, onClick: () -> Unit) {
+private fun NavItem(icon: ImageVector, tint: Color, label: String, iconOnly: Boolean, selected: Boolean, indent: Boolean = false, sub: String? = null, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1152,8 +1180,11 @@ private fun NavItem(icon: ImageVector, tint: Color, label: String, iconOnly: Boo
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         if (!iconOnly) {
             Spacer(Modifier.width(10.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column {
+                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
         }
     }
 }

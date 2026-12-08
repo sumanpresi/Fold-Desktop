@@ -17,8 +17,8 @@ class DesktopWorkspaceUiTest {
     fun desktopShellStartsOpensStartMenuAndWindowOverview() {
         composeRule.onNodeWithContentDescription("Start Menu").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Start Menu").performClick()
-        composeRule.onNodeWithText("File Manager").assertIsDisplayed()
-        composeRule.onNodeWithText("File Manager").performClick()
+        composeRule.onNodeWithText("File Explorer").assertIsDisplayed()
+        composeRule.onNodeWithText("File Explorer").performClick()
         composeRule.onNodeWithContentDescription("Adaptive grid layout").performClick()
         composeRule.onNodeWithContentDescription("Window overview").performClick()
         composeRule.onNodeWithText("Done").performClick()

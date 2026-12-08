@@ -169,7 +169,7 @@ fun DefaultAppsDialog(
                 }
                 items(FileCategory.entries.toList()) { category ->
                     val options = remember(category) {
-                        val builtInLabel = if (category == FileCategory.FOLDER) "FoldDesk File Manager" else "FoldDesk (built-in)"
+                        val builtInLabel = if (category == FileCategory.FOLDER) "FoldDesk File Explorer" else "FoldDesk (built-in)"
                         val apps = appsFor(category)
                         buildList {
                             add(DefaultHandler.BUILT_IN to builtInLabel)

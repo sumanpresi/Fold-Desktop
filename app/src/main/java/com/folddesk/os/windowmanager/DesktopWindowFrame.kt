@@ -161,7 +161,7 @@ fun DesktopWindowFrame(
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(
-                        text = if (win11 && window.appType == InternalAppType.FILE_MANAGER && window.title == "File Manager") "File Explorer" else window.title,
+                        text = if (window.appType == InternalAppType.FILE_MANAGER && window.title == "File Manager") "File Explorer" else window.title,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
