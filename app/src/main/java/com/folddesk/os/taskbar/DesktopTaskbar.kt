@@ -345,7 +345,7 @@ fun DesktopTaskbar(
                 val maxRowWidth = (availableWidthDp * when {
                     // Weather + Search pill + clock also need room in the Windows 11 look.
                     win11Look && compact -> if (windows.isEmpty()) 0.30f else 0.22f
-                    win11Look -> if (windows.isEmpty()) 0.44f else 0.32f
+                    win11Look -> if (windows.isEmpty()) 0.34f else 0.26f
                     windows.isEmpty() -> 0.62f
                     else -> 0.45f
                 }).dp
@@ -479,9 +479,9 @@ fun DesktopTaskbar(
                     Text("$batteryPct%", style = MaterialTheme.typography.labelMedium, color = FoldDeskSuccess)
                 }
                 Column(horizontalAlignment = if (win11Look) Alignment.CenterHorizontally else Alignment.End) {
-                    Text(timeLabel, style = MaterialTheme.typography.labelLarge, fontWeight = if (win11Look) FontWeight.Normal else FontWeight.SemiBold)
+                    Text(timeLabel, style = MaterialTheme.typography.labelLarge, fontWeight = if (win11Look) FontWeight.Normal else FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     if (!compact || win11Look) {
-                        Text(dateLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(dateLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                     }
                 }
                 if (!win11Look || notificationCount > 0) BadgedBox(
