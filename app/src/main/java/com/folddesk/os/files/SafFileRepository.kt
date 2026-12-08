@@ -321,6 +321,75 @@ class SafFileRepository(private val context: Context) {
         out
     }
 
+    /** How many files are inside a folder (all levels), to show "file 12 of 340" while copying. */
+    suspend fun countFiles(folderUri: Uri, limit: Int = 100_000): Int = withContext(Dispatchers.IO) {
+        val root = DocumentFile.fromTreeUri(context, folderUri) ?: return@withContext 0
+        var n = 0
+        val queue = ArrayDeque(listOf(root))
+        while (queue.isNotEmpty() && n < limit) {
+            currentCoroutineContext().ensureActive()
+            runCatching { queue.removeFirst().listFiles() }.getOrDefault(emptyArray()).forEach { c ->
+                if (c.isDirectory) queue.addLast(c) else n++
+            }
+        }
+        n
+    }
+
+    /** True when [target] is [source] itself or a folder inside it (copying a folder into itself never ends). */
+    fun isSameOrInside(source: Uri, target: Uri): Boolean {
+        val s = runCatching { android.provider.DocumentsContract.getDocumentId(source) }.getOrNull() ?: return false
+        val t = runCatching { android.provider.DocumentsContract.getDocumentId(target) }.getOrNull() ?: return false
+        return source.authority == target.authority && (t == s || t.startsWith(s.trimEnd('/') + "/"))
+    }
+
+    /**
+     * Copies or moves a whole folder (all subfolders and files) into [targetFolder], like Windows.
+     * Every file goes through [transferFileToFolder], so it is verified (SHA-256) and, for a move, the original is
+     * deleted only after its copy checks out. Emptied source folders are removed after a move; anything that failed
+     * stays where it was. Cancelling stops between and inside files; finished files are kept.
+     */
+    suspend fun transferFolderToFolder(
+        source: SafFileItem,
+        targetFolder: DocumentFile,
+        isMove: Boolean,
+        onFileStart: (name: String) -> Unit,
+        onProgress: ((bytesCopied: Long, totalBytes: Long) -> Unit)? = null
+    ): FolderTransferSummary = withContext(Dispatchers.IO) {
+        val src = DocumentFile.fromTreeUri(context, source.uri)
+            ?: return@withContext FolderTransferSummary(0, 0, 1, listOf("${source.name}: can't open the folder"))
+        if (isSameOrInside(source.uri, targetFolder.uri))
+            return@withContext FolderTransferSummary(0, 0, 1, listOf("${source.name}: can't copy a folder into itself"))
+        val summary = FolderTransferAccumulator()
+
+        suspend fun copyDir(from: DocumentFile, into: DocumentFile, name: String) {
+            currentCoroutineContext().ensureActive()
+            val existing = runCatching { into.listFiles().mapNotNull { it.name }.toSet() }.getOrDefault(emptySet())
+            val destName = FileTransferPolicy.resolveUniqueFileName(name, existing)
+            val dest = into.createDirectory(destName)
+            if (dest == null) { summary.fail("$name: couldn't create the folder"); return }
+            summary.folders++
+            runCatching { from.listFiles() }.getOrDefault(emptyArray()).forEach { child ->
+                currentCoroutineContext().ensureActive()
+                val childName = child.name ?: return@forEach
+                if (child.isDirectory) copyDir(child, dest, childName)
+                else {
+                    onFileStart(childName)
+                    val item = SafFileItem(child.uri, childName, false, child.type ?: "", child.length(), child.lastModified())
+                    when (val r = transferFileToFolder(item, dest, isMove, onProgress)) {
+                        is FileTransferResult.Success -> summary.files++
+                        is FileTransferResult.PartialSuccess -> { summary.files++; summary.warn("$childName: ${r.warning}") }
+                        is FileTransferResult.Failure -> summary.fail("$childName: ${r.error}")
+                    }
+                }
+            }
+            // Move: remove the source folder only once everything in it has moved.
+            if (isMove && runCatching { from.listFiles().isEmpty() }.getOrDefault(false)) runCatching { from.delete() }
+        }
+
+        copyDir(src, targetFolder, source.name)
+        summary.result()
+    }
+
     suspend fun deleteItem(itemUri: Uri): Boolean = withContext(Dispatchers.IO) {
         val doc = DocumentFile.fromSingleUri(context, itemUri) ?: return@withContext false
         doc.delete()
@@ -466,4 +535,17 @@ class SafFileRepository(private val context: Context) {
             else -> "application/octet-stream"
         }
     }
+}
+
+/** Outcome of copying / moving folders: what made it and what didn't, for one clear message at the end. */
+data class FolderTransferSummary(val files: Int, val folders: Int, val failed: Int, val problems: List<String>)
+
+private class FolderTransferAccumulator {
+    var files = 0
+    var folders = 0
+    private var failed = 0
+    private val problems = mutableListOf<String>()
+    fun fail(msg: String) { failed++; if (problems.size < 20) problems += msg }
+    fun warn(msg: String) { if (problems.size < 20) problems += msg }
+    fun result() = FolderTransferSummary(files, folders, failed, problems.toList())
 }
