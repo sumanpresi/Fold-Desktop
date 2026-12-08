@@ -115,6 +115,11 @@ jobs:
           head -1 badging.txt
           if grep -q "application-debuggable" badging.txt; then echo "Release APK is debuggable"; exit 1; fi
           grep -q "launchable-activity: name='com.folddesk.os.MainActivity'" badging.txt
+          # Play Protect blocks sideloaded installs (India and other regions) of apps declaring these; never ship them.
+          MANIFEST=$("$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml)
+          for p in BIND_NOTIFICATION_LISTENER_SERVICE BIND_ACCESSIBILITY_SERVICE RECEIVE_SMS READ_SMS; do
+            if echo "$MANIFEST" | grep -q "$p"; then echo "APK declares $p, which Play Protect blocks for sideloaded apps"; exit 1; fi
+          done
 
       - name: Publish one APK as a GitHub Release (pushes to main only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
