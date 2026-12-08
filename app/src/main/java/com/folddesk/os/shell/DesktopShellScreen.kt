@@ -194,6 +194,7 @@ fun DesktopShellScreen(
     var showNotifications by remember { mutableStateOf(false) }
     var showQuickSettings by remember { mutableStateOf(false) }
     val driveAccounts by com.folddesk.os.gdrive.DriveAccounts.accounts.collectAsState()
+    val oneDriveAccounts by com.folddesk.os.onedrive.OneDriveAccounts.accounts.collectAsState()
     val systemStatus = com.folddesk.os.system.rememberSystemStatus()
     val phoneNotifications by com.folddesk.os.system.PhoneNotificationListener.items.collectAsState()
     var showDesktopContextMenu by remember { mutableStateOf(false) }
@@ -241,6 +242,7 @@ fun DesktopShellScreen(
     val win11Shell = com.folddesk.os.ui.theme.isWin11Style(preferences.shellStyle)
     val weather by viewModel.weather.collectAsState()
     var showWeatherDialog by remember { mutableStateOf(false) }
+    var showWidgets by remember { mutableStateOf(false) }
     LaunchedEffect(win11Shell, preferences.weatherCity) {
         if (win11Shell) viewModel.startWeatherUpdates(preferences.weatherCity)
     }
@@ -752,6 +754,9 @@ fun DesktopShellScreen(
                                     driveClient = viewModel.driveClient,
                                     onConnectGoogleDrive = onConnectGoogleDrive,
                                     onDisconnectGoogleDrive = { viewModel.disconnectGoogleDrive(it) },
+                                    oneDriveAccounts = oneDriveAccounts,
+                                    oneDriveClient = viewModel.oneDriveClient,
+                                    onDisconnectOneDrive = { viewModel.disconnectOneDrive(it) },
                                     onOpenGallery = { viewModel.openGallery() },
                                     onOpenPhoneTrash = { viewModel.openPhoneTrash() },
                                     appsThatOpen = { viewModel.integrationManager.appsThatOpen(it) },
@@ -872,6 +877,11 @@ fun DesktopShellScreen(
 
                 // Adaptive Start Menu Overlay (Unified Search + IME-safe)
                 if (showStartMenu) {
+                    // Tap outside Start to close it, like Windows.
+                    Box(Modifier.fillMaxSize().zIndex(OVERLAY_Z + 1f).clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { showStartMenu = false })
                     StartMenuOverlay(
                         deskWidthDp = deskW,
                         deskHeightDp = deskH,
@@ -909,6 +919,25 @@ fun DesktopShellScreen(
                         },
                         iconProvider = ::appIconFor,
                         modifier = Modifier.align(Alignment.BottomStart).zIndex(OVERLAY_Z + 2f)
+                    )
+                }
+
+                if (showWidgets) {
+                    // Tap outside to close, like Windows.
+                    Box(Modifier.fillMaxSize().zIndex(OVERLAY_Z + 1f).clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { showWidgets = false })
+                    WidgetsPanel(
+                        weather = weather,
+                        batteryPct = batteryPct,
+                        isCharging = isCharging,
+                        onChangeCity = { showWidgets = false; showWeatherDialog = true },
+                        onClose = { showWidgets = false },
+                        modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
+                            .width((deskW - 20f).coerceIn(260f, 380f).dp)
+                            .heightIn(max = (deskH - 20f).coerceAtLeast(240f).dp)
+                            .zIndex(OVERLAY_Z + 2f)
                     )
                 }
 
@@ -1153,7 +1182,12 @@ fun DesktopShellScreen(
                     },
                     centered = false,
                     weather = weather,
-                    onWeatherClick = { showWeatherDialog = true },
+                    onWeatherClick = {
+                        showWidgets = !showWidgets
+                        showStartMenu = false
+                        showNotifications = false
+                        showQuickSettings = false
+                    },
                     onOpenSearch = { showSearch = true; showStartMenu = false },
                     windows = windows,
                     activeWindowId = viewModel.activeWindowId(),
@@ -1478,7 +1512,13 @@ private fun DesktopSystemTile(
     onOpen: () -> Unit
 ) {
     DesktopTileFrame(label = label, iconSizeDp = iconSizeDp, onClick = onOpen, onLongClick = onOpen) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size((iconSizeDp * 0.95f).dp))
+        // Windows 11 styles: the PC's own colour icons for This PC and Recycle Bin.
+        val win11 = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
+        when {
+            win11 && label == "This PC" -> com.folddesk.os.ui.theme.Win11ThisPcIcon((iconSizeDp * 1.05f).dp)
+            win11 && label == "Recycle Bin" -> com.folddesk.os.ui.theme.Win11RecycleBinIcon((iconSizeDp * 1.05f).dp)
+            else -> Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size((iconSizeDp * 0.95f).dp))
+        }
     }
 }
 

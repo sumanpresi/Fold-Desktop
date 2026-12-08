@@ -63,7 +63,9 @@ object DriveAccounts {
  * password; Android hands it a short-lived access token for the Drive scope, which is used for these REST calls
  * and kept only in memory.
  */
-class GoogleDriveClient(private val context: Context) {
+class GoogleDriveClient(private val context: Context) : com.folddesk.os.files.CloudDriveApi {
+    override val serviceName = "Google Drive"
+    override val trashName = "Google Drive's Trash"
     private val tokens = mutableMapOf<String, String>()
 
     fun request(email: String): AuthorizationRequest = AuthorizationRequest.builder()
@@ -107,7 +109,7 @@ class GoogleDriveClient(private val context: Context) {
         return c.inputStream.bufferedReader().use { it.readText() }
     }
 
-    suspend fun list(email: String, folderId: String, search: String? = null): List<DriveFile> = call(email) { t ->
+    override suspend fun list(email: String, folderId: String, search: String?): List<DriveFile> = call(email) { t ->
         val q = if (search.isNullOrBlank()) "'$folderId' in parents and trashed = false"
         else "name contains '${search.replace("'", "\\'")}' and trashed = false"
         val out = mutableListOf<DriveFile>()
@@ -131,7 +133,7 @@ class GoogleDriveClient(private val context: Context) {
         out
     }
 
-    suspend fun quota(email: String): DriveQuota? = runCatching {
+    override suspend fun quota(email: String): DriveQuota? = runCatching {
         call(email) { t ->
             val o = JSONObject(http(t, "GET", "https://www.googleapis.com/drive/v3/about?fields=storageQuota")).getJSONObject("storageQuota")
             DriveQuota(o.optString("usage", "0").toLong(), o.optString("limit", "0").toLongOrNull() ?: 0L)
@@ -139,7 +141,7 @@ class GoogleDriveClient(private val context: Context) {
     }.getOrNull()
 
     /** Downloads a file into FoldDesk's cache and returns a shareable content:// address for opening it. */
-    suspend fun download(email: String, file: DriveFile, onProgress: (Long, Long) -> Unit = { _, _ -> }): Uri = call(email) { t ->
+    override suspend fun download(email: String, file: DriveFile, onProgress: (Long, Long) -> Unit): Uri = call(email) { t ->
         val dir = File(context.cacheDir, "exports/drive").apply { mkdirs() }
         val target = File(dir, file.name.replace('/', '_'))
         val c = URL("https://www.googleapis.com/drive/v3/files/${file.id}?alt=media").openConnection() as HttpURLConnection
@@ -155,16 +157,16 @@ class GoogleDriveClient(private val context: Context) {
         FileProvider.getUriForFile(context, context.packageName + ".fileprovider", target)
     }
 
-    suspend fun rename(email: String, id: String, newName: String) = call(email) { t ->
+    override suspend fun rename(email: String, id: String, newName: String) = call(email) { t ->
         http(t, "PATCH", "https://www.googleapis.com/drive/v3/files/$id", JSONObject().put("name", newName).toString()); Unit
     }
 
     /** Moves to Google Drive's own Trash (restorable for 30 days). */
-    suspend fun trash(email: String, id: String) = call(email) { t ->
+    override suspend fun trash(email: String, id: String) = call(email) { t ->
         http(t, "PATCH", "https://www.googleapis.com/drive/v3/files/$id", JSONObject().put("trashed", true).toString()); Unit
     }
 
-    suspend fun createFolder(email: String, parentId: String, name: String) = call(email) { t ->
+    override suspend fun createFolder(email: String, parentId: String, name: String) = call(email) { t ->
         http(t, "POST", "https://www.googleapis.com/drive/v3/files",
             JSONObject().put("name", name).put("mimeType", DriveFile.FOLDER_MIME).put("parents", org.json.JSONArray().put(parentId)).toString()); Unit
     }
@@ -176,5 +178,5 @@ class GoogleDriveClient(private val context: Context) {
     }
 }
 
-class DriveAuthException : Exception("Sign in to Google Drive again")
-class DriveHttpException(val code: Int, body: String) : Exception("Google Drive error $code ${body.take(200)}")
+class DriveAuthException : Exception("Sign in again")
+class DriveHttpException(val code: Int, body: String) : Exception("Cloud error $code ${body.take(200)}")

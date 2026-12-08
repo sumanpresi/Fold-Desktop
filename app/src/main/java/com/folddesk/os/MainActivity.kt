@@ -197,6 +197,7 @@ class MainActivity : ComponentActivity() {
         // so the status bar and Samsung's taskbar were drawn over FoldDesk's top bar and Start/taskbar.
         // Opt in explicitly and let the Compose shell pad itself with the system-bar insets.
         enableEdgeToEdge()
+        handleSignInRedirect(intent)
 
         lifecycleScope.launch {
             foldableManager.observeDisplayState(this@MainActivity).collect { state ->
@@ -244,6 +245,21 @@ class MainActivity : ComponentActivity() {
                     onImportBackup = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleSignInRedirect(intent)
+    }
+
+    /** Microsoft's sign-in page comes back as folddesk://onedrive-auth?code=... */
+    private fun handleSignInRedirect(intent: Intent?) {
+        val data = intent?.data
+        if (com.folddesk.os.onedrive.OneDriveAuth.isRedirect(data)) {
+            viewModel.completeOneDriveSignIn(data!!)
+            intent.data = null
         }
     }
 

@@ -11,6 +11,9 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -89,8 +92,9 @@ data class UnifiedSearchResults(
  * Pure JVM-testable Start Menu sizing & search helper.
  */
 object StartMenuPolicy {
-    fun computeAdaptiveBoundsDp(deskWidthDp: Float, deskHeightDp: Float): Pair<Float, Float> {
-        // Compact width (Suman asked for half of the 620dp panel); tall so lists have room.
+    fun computeAdaptiveBoundsDp(deskWidthDp: Float, deskHeightDp: Float, win11: Boolean = false): Pair<Float, Float> {
+        // Windows 11 look: a PC-like Start (wide Pinned grid). Other styles stay compact (Suman's earlier choice).
+        if (win11) return Pair((deskWidthDp - 20f).coerceIn(280f, 560f), (deskHeightDp - 24f).coerceIn(260f, 660f))
         val width = (deskWidthDp - 20f).coerceIn(240f, 320f)
         val maxHeight = (deskHeightDp - 24f).coerceIn(220f, 640f)
         return Pair(width, maxHeight)
@@ -173,7 +177,10 @@ fun StartMenuOverlay(
         matchedFiles = if (query.trim().length >= 2) onSearchAuthorizedFiles(query.trim()) else emptyList()
     }
 
-    val (menuW, menuMaxH) = StartMenuPolicy.computeAdaptiveBoundsDp(deskWidthDp, deskHeightDp)
+    val win11 = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var powerMenu by remember { mutableStateOf(false) }
+    val (menuW, menuMaxH) = StartMenuPolicy.computeAdaptiveBoundsDp(deskWidthDp, deskHeightDp, win11)
     val results = remember(query, installedApps, notes, documents, matchedFiles) {
         StartMenuPolicy.filterAll(query, installedApps, notes, documents, matchedFiles)
     }
@@ -198,25 +205,33 @@ fun StartMenuOverlay(
             onOpen = { onLaunchApp(ref) },
             onToggleFavorite = { onToggleFavorite(ref) },
             onTogglePin = { onTogglePin(ref) },
-            onAddToDesktop = { onAddToDesktop(ref) }
+            onAddToDesktop = { onAddToDesktop(ref) },
+            win11 = win11
         )
     }
+    // Windows 11 Start is never empty: until the user picks favourites, show the usual pinned set.
+    val pinnedShown = if (win11 && favoriteApps.isEmpty()) listOf(
+        InternalAppType.FILE_MANAGER, InternalAppType.WEB_BROWSER, InternalAppType.NOTES, InternalAppType.TEXT_EDITOR,
+        InternalAppType.CALCULATOR, InternalAppType.CALENDAR, InternalAppType.TASKS, InternalAppType.DOCUMENT_VIEWER,
+        InternalAppType.SETTINGS
+    ).map { AppRef.Tool(it) } else favoriteApps
 
     Surface(
         tonalElevation = 0.dp,
         shadowElevation = 16.dp,
         // Fully opaque: a translucent panel let the window text underneath show through.
-        color = MaterialTheme.colorScheme.surface,
+        color = if (win11 && com.folddesk.os.ui.theme.LocalShellStyle.current == "windows11") androidx.compose.ui.graphics.Color(0xFF202530)
+            else MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-        shape = RoundedCornerShape(12.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (win11) 0.35f else 0.6f)),
+        shape = RoundedCornerShape(if (win11) 10.dp else 12.dp),
         modifier = modifier
             .imePadding()
             .padding(10.dp)
             .width(menuW.dp)
             .height(menuMaxH.dp)
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 4.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(start = if (win11) 20.dp else 10.dp, end = if (win11) 20.dp else 10.dp, top = if (win11) 18.dp else 12.dp, bottom = 4.dp)) {
             // Compact search box (prototype: 34dp tall, 8dp radius, accent border).
             androidx.compose.foundation.text.BasicTextField(
                 value = query,
@@ -232,7 +247,7 @@ fun StartMenuOverlay(
                             .fillMaxWidth()
                             .heightIn(min = 38.dp)
                             .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f), RoundedCornerShape(19.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), RoundedCornerShape(19.dp))
+                            .border(1.dp, if (win11) MaterialTheme.colorScheme.outline.copy(alpha = 0.45f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), RoundedCornerShape(19.dp))
                             .padding(horizontal = 12.dp)
                     ) {
                         Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -240,7 +255,7 @@ fun StartMenuOverlay(
                         Box(Modifier.weight(1f)) {
                             if (query.isEmpty()) {
                                 Text(
-                                    "Search apps, notes, files",
+                                    if (win11) "Search for apps, settings, and documents" else "Search apps, notes, files",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     maxLines = 1
@@ -281,19 +296,28 @@ fun StartMenuOverlay(
                     )
 
                     else -> LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 76.dp),
+                        columns = if (win11) GridCells.Adaptive(minSize = 80.dp) else GridCells.Adaptive(minSize = 76.dp),
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            SectionHeader("Favourites") {
-                                TextButton(onClick = { showAllApps = true }) {
+                            SectionHeader(if (win11) "Pinned" else "Favourites") {
+                                if (win11) Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                        .clickable { showAllApps = true }
+                                        .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                                ) {
+                                    Text("All apps", style = MaterialTheme.typography.labelMedium)
+                                    Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                                } else TextButton(onClick = { showAllApps = true }) {
                                     Text("All apps")
                                     Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
-                        if (favoriteApps.isEmpty()) {
+                        if (pinnedShown.isEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 Text(
                                     "Nothing here yet. Open All apps, long-press an app and choose Add to favourites.",
@@ -303,11 +327,13 @@ fun StartMenuOverlay(
                                 )
                             }
                         }
-                        items(favoriteApps, key = { "fav_${it.key}" }) { ref -> Tile(ref, labelOf(ref)) }
+                        items(pinnedShown, key = { "fav_${it.key}" }) { ref -> Tile(ref, labelOf(ref)) }
 
-                        val recentDocs = documents.take(4)
+                        // Each document once (several windows of the same file used to list it four times).
+                        val recentDocs = documents.distinctBy { it.title }.take(if (win11) 6 else 4)
                         val recentTools = recentApps.take(4)
                         if (recentDocs.isNotEmpty() || recentTools.isNotEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(if (win11) 14.dp else 0.dp)) }
                             item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Recommended") {} }
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 val rows = recentTools.map { t ->
@@ -316,7 +342,7 @@ fun StartMenuOverlay(
                                     Triple(Icons.Default.Description, d.title, "Recent document") to { onOpenDocument(d) }
                                 }
                                 Column {
-                                    rows.chunked(1).forEach { pair ->
+                                    rows.chunked(if (win11 && menuW >= 400f) 2 else 1).forEach { pair ->
                                         Row(Modifier.fillMaxWidth()) {
                                             pair.forEach { (info, open) ->
                                                 Row(
@@ -327,7 +353,8 @@ fun StartMenuOverlay(
                                                         .clickable(onClick = open)
                                                         .padding(horizontal = 8.dp, vertical = 8.dp)
                                                 ) {
-                                                    Icon(info.first, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                                                    Icon(info.first, contentDescription = null, modifier = Modifier.size(if (win11) 26.dp else 20.dp),
+                                                        tint = if (win11) win11TintFor(info.second.uppercase()) else MaterialTheme.colorScheme.primary)
                                                     Spacer(Modifier.width(10.dp))
                                                     Column {
                                                         Text(info.second, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -335,7 +362,7 @@ fun StartMenuOverlay(
                                                     }
                                                 }
                                             }
-                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                            if (pair.size == 1 && win11 && menuW >= 400f) Spacer(Modifier.weight(1f))
                                         }
                                     }
                                 }
@@ -346,15 +373,49 @@ fun StartMenuOverlay(
             }
 
             HorizontalDivider(Modifier.padding(top = 4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 2.dp)) {
-                Text(
-                    "FoldDesk ${com.folddesk.os.BuildConfig.VERSION_NAME.substringBefore('-')} • ${com.folddesk.os.BuildConfig.BUILD_LABEL}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
+            // Footer like Windows: account on the left, power button on the right.
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = if (win11) 6.dp else 2.dp)) {
+                if (win11) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(30.dp).background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape)
+                    ) { Text("FD", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold) }
+                    Spacer(Modifier.width(10.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    if (win11) Text("Galaxy Z Fold user", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Text(
+                        "FoldDesk ${com.folddesk.os.BuildConfig.VERSION_NAME.substringBefore('-')} • ${com.folddesk.os.BuildConfig.BUILD_LABEL}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 IconButton(onClick = { onOpenTool(InternalAppType.SETTINGS) }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Settings, contentDescription = "Settings", modifier = Modifier.size(18.dp))
+                }
+                if (win11) Box {
+                    IconButton(onClick = { powerMenu = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.PowerSettingsNew, contentDescription = "Power", modifier = Modifier.size(18.dp))
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = powerMenu, onDismissRequest = { powerMenu = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Lock (turn screen off)") },
+                            onClick = {
+                                powerMenu = false
+                                // Android lets apps lock only with device-admin rights, so go to the phone's home screen instead.
+                                runCatching {
+                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN)
+                                        .addCategory(android.content.Intent.CATEGORY_HOME).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }
+                            },
+                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Restart FoldDesk") },
+                            onClick = { powerMenu = false; (context as? android.app.Activity)?.recreate() },
+                            leadingIcon = { Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                        )
+                    }
                 }
             }
         }
@@ -455,7 +516,8 @@ private fun StartAppTile(
     onOpen: () -> Unit,
     onToggleFavorite: () -> Unit,
     onTogglePin: () -> Unit,
-    onAddToDesktop: () -> Unit
+    onAddToDesktop: () -> Unit,
+    win11: Boolean = false
 ) {
     var menu by remember { mutableStateOf(false) }
     Column(
@@ -466,13 +528,16 @@ private fun StartAppTile(
             .combinedClickable(onClick = onOpen, onLongClick = { menu = true }, onLongClickLabel = "App options")
             .padding(horizontal = 4.dp, vertical = 8.dp)
     ) {
+        // Windows 11: colourful icons straight on the panel (no tile box), like the PC's Start.
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(44.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                .then(if (win11) Modifier else Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp)))
         ) {
-            AppRefIcon(ref, installedApps, 28.dp, tint = if (ref is AppRef.Tool) MaterialTheme.colorScheme.primary else null)
+            if (win11 && ref is AppRef.Tool && ref.type == InternalAppType.FILE_MANAGER) com.folddesk.os.ui.theme.Win11FolderIcon(36.dp)
+            else AppRefIcon(ref, installedApps, if (win11) 32.dp else 28.dp,
+                tint = if (ref is AppRef.Tool) (if (win11) win11TintFor(ref.key) else MaterialTheme.colorScheme.primary) else null)
         }
         Spacer(Modifier.height(4.dp))
         Text(

@@ -50,6 +50,11 @@ import com.folddesk.os.windowmanager.InternalAppType
 /** Icon for a built-in tool (vector) or an Android app (its launcher icon). */
 @Composable
 fun AppRefIcon(ref: AppRef, installedApps: List<InstalledAppInfo>, size: Dp, tint: androidx.compose.ui.graphics.Color? = null) {
+    // Windows 11 styles: File Explorer gets the PC's yellow folder.
+    if (ref is AppRef.Tool && ref.type == InternalAppType.FILE_MANAGER &&
+        com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)) {
+        com.folddesk.os.ui.theme.Win11FolderIcon(size); return
+    }
     when (ref) {
         is AppRef.Tool -> Icon(
             imageVector = appIconFor(ref.type),
