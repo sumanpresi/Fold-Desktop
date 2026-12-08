@@ -43,23 +43,27 @@ import com.folddesk.os.security.SecurityManager
 import com.folddesk.os.security.UrlSecurityPolicy
 import com.folddesk.os.storage.CustomWebAppDao
 import com.folddesk.os.storage.CustomWebAppEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class WebAppRepository(private val dao: CustomWebAppDao) {
     fun observeAll() = dao.observeAll()
 
+    /**
+     * Earlier versions added five sample web apps with made-up example.com addresses that never opened anything.
+     * New installs start empty; on existing installs the samples are removed if the user never changed them.
+     */
     suspend fun ensureDefaultsSeeded() {
-        if (dao.count() == 0) {
-            dao.insertAll(
-                listOf(
-                    CustomWebAppEntity(name = "LifeOS", url = "https://lifeos.example.com", iconLabel = "LO"),
-                    CustomWebAppEntity(name = "LifePilot", url = "https://lifepilot.example.com", iconLabel = "LP"),
-                    CustomWebAppEntity(name = "DriveSync", url = "https://drivesync.example.com", iconLabel = "DS"),
-                    CustomWebAppEntity(name = "FoldFiles", url = "https://foldfiles.example.com", iconLabel = "FF"),
-                    CustomWebAppEntity(name = "Speakwell", url = "https://speakwell.example.com", iconLabel = "SW")
-                )
-            )
-        }
+        dao.observeAll().first()
+            .filter { it.url in PLACEHOLDER_URLS }
+            .forEach { dao.delete(it) }
+    }
+
+    private companion object {
+        val PLACEHOLDER_URLS = setOf(
+            "https://lifeos.example.com", "https://lifepilot.example.com", "https://drivesync.example.com",
+            "https://foldfiles.example.com", "https://speakwell.example.com"
+        )
     }
 
     suspend fun save(app: CustomWebAppEntity) = dao.upsert(app)
