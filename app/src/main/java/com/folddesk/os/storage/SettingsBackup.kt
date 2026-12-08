@@ -21,7 +21,15 @@ object SettingsBackup {
 
     private fun prefsFile(ctx: Context) = File(ctx.filesDir, "datastore/$PREFS")
 
-    fun export(ctx: Context, target: Uri): Result<Int> = runCatching {
+    /** When the last backup file was saved (0 = never), shown in Settings. */
+    fun lastExportMillis(ctx: Context): Long =
+        ctx.getSharedPreferences("backup_status", Context.MODE_PRIVATE).getLong("last_export", 0L)
+
+    fun export(ctx: Context, target: Uri): Result<Int> = exportInternal(ctx, target).onSuccess {
+        ctx.getSharedPreferences("backup_status", Context.MODE_PRIVATE).edit().putLong("last_export", System.currentTimeMillis()).apply()
+    }
+
+    private fun exportInternal(ctx: Context, target: Uri): Result<Int> = runCatching {
         // Fold the write-ahead log into the main file so the copy is complete.
         runCatching {
             FoldDeskDatabase.getInstance(ctx).openHelper.writableDatabase

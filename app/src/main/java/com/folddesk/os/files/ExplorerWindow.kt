@@ -437,26 +437,56 @@ fun ExplorerWindow(
         }
     }
 
+    /** Paste like Windows: files and whole folders (with everything inside), verified, with progress and a summary. */
     fun paste() {
         val (srcItems, isMove) = clipboard ?: return
         val target = currentDoc ?: return
-        val files = srcItems.filter { !it.isDirectory }
-        if (files.size < srcItems.size) onStatusMessage("Folders can't be copied yet; copying the files only.")
-        if (files.isEmpty()) return
+        if (srcItems.isEmpty()) return
+        val folders = srcItems.filter { it.isDirectory }
+        if (folders.any { fileRepository.isSameOrInside(it.uri, target.uri) }) {
+            onStatusMessage("Can't paste a folder into itself. Open a different folder and paste there.")
+            return
+        }
+        val verb = if (isMove) "Moving" else "Copying"
         transferJob = scope.launch {
+            var filesDone = 0; var foldersDone = 0; var failed = 0
+            val problems = mutableListOf<String>()
             try {
-                files.forEachIndexed { i, item ->
-                    progressLabel = "${if (isMove) "Moving" else "Copying"} ${item.name} (${i + 1} of ${files.size})"
-                    progressCopied = 0L; progressTotal = item.sizeBytes
-                    when (val r = fileRepository.transferFileToFolder(item, target, isMove) { c, t -> progressCopied = c; progressTotal = t }) {
-                        is FileTransferResult.Success -> onStatusMessage(r.message)
-                        is FileTransferResult.PartialSuccess -> onStatusMessage(r.warning)
-                        is FileTransferResult.Failure -> onStatusMessage(r.error)
+                progressLabel = "Counting items…"
+                val total = srcItems.count { !it.isDirectory } + folders.sumOf { fileRepository.countFiles(it.uri) }
+                var index = 0
+                fun label(name: String) { index++; progressLabel = "$verb $name ($index of $total)"; progressCopied = 0L; progressTotal = 0L }
+                srcItems.forEach { item ->
+                    if (item.isDirectory) {
+                        val r = fileRepository.transferFolderToFolder(item, target, isMove, onFileStart = { label(it) }) { c, t ->
+                            progressCopied = c; progressTotal = t
+                        }
+                        filesDone += r.files; foldersDone += r.folders; failed += r.failed; problems += r.problems
+                    } else {
+                        label(item.name)
+                        progressTotal = item.sizeBytes
+                        when (val r = fileRepository.transferFileToFolder(item, target, isMove) { c, t -> progressCopied = c; progressTotal = t }) {
+                            is FileTransferResult.Success -> filesDone++
+                            is FileTransferResult.PartialSuccess -> { filesDone++; problems += "${item.name}: ${r.warning}" }
+                            is FileTransferResult.Failure -> { failed++; problems += "${item.name}: ${r.error}" }
+                        }
                     }
                 }
-                if (isMove) clipboard = null
+                val done = buildString {
+                    append(if (isMove) "Moved " else "Copied ")
+                    append("$filesDone file(s)")
+                    if (foldersDone > 0) append(" in $foldersDone folder(s)")
+                    append(".")
+                    if (failed > 0) append(" $failed item(s) couldn't be ${if (isMove) "moved" else "copied"} and were left as they were.")
+                }
+                onStatusMessage(done)
+                problems.take(3).forEach { onStatusMessage(it) }
+                if (isMove && failed == 0) clipboard = null
             } catch (_: CancellationException) {
-                onStatusMessage("Transfer cancelled. Unfinished copies were removed; originals are untouched.")
+                onStatusMessage(
+                    "Transfer cancelled after $filesDone file(s). Finished files were kept; the unfinished one was removed. " +
+                        if (isMove) "Originals not yet moved are untouched." else "Originals are untouched."
+                )
             } finally {
                 progressLabel = null
                 transferJob = null

@@ -124,10 +124,22 @@ fun SettingsWindow(
 
         HorizontalDivider()
 
-        Text("Desktop Appearance & Shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text("Backup & restore", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        run {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val last = remember { com.folddesk.os.storage.SettingsBackup.lastExportMillis(ctx) }
+            val days = if (last > 0) ((System.currentTimeMillis() - last) / 86_400_000L) else -1
+            Text(
+                if (last <= 0) "Last full backup file: never. Your notes and documents exist only on this phone."
+                else "Last full backup file: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                    .format(java.util.Date(last)) + if (days >= 30) " ($days days ago, consider saving a new one)" else "",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (last <= 0 || days >= 30) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+            )
+        }
         Text(
-            "Automatic Google backup (about once a day on Wi-Fi while charging) keeps only your settings and desktop " +
+            "Moving to a new phone with Samsung Smart Switch copies everything, including notes and documents. " +
+                "Automatic Google backup (about once a day on Wi-Fi while charging) keeps only your settings and desktop " +
                 "list: icon layout, favourites, taskbar pins, theme, wallpaper choice and default apps. Your notes, documents, " +
                 "clipboard and browser history are NOT sent to Google; they stay on this phone. To keep everything, " +
                 "including notes and documents, save a backup file. That file holds your private data, so store it " +
@@ -147,6 +159,8 @@ fun SettingsWindow(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
+        HorizontalDivider()
+        Text("Desktop Appearance & Shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text("Style", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("folddesk" to "FoldDesk", "windows11" to "Windows 11", "win11light" to "Windows 11 Light").forEach { (key, label) ->
