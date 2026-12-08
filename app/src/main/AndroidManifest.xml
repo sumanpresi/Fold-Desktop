@@ -60,17 +60,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Shows the phone's notifications in FoldDesk's panel, only after the user allows Notification access -->
-        <service
-            android:name=".system.PhoneNotificationListener"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
         <!-- Optional non-root Android Home / Launcher mode (disabled by default; toggle in Settings) -->
         <activity-alias
             android:name=".LauncherAlias"

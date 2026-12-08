@@ -1065,8 +1065,10 @@ fun DesktopShellScreen(
                                 )
                             }
                             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                            com.folddesk.os.system.PhoneNotificationsSection()
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            if (remember { com.folddesk.os.system.PhoneNotificationListener.isAvailable(context) }) {
+                                com.folddesk.os.system.PhoneNotificationsSection()
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,

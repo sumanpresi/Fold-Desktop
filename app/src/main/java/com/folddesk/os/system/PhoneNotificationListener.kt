@@ -68,6 +68,14 @@ class PhoneNotificationListener : NotificationListenerService() {
         val items: StateFlow<List<PhoneNotification>> = _items.asStateFlow()
         @Volatile private var instance: PhoneNotificationListener? = null
 
+        /**
+         * Whether this build declares the listener service. The standard build doesn't: Google Play Protect blocks
+         * sideloaded apps that can read notifications (seen on Suman's phone with v1.14.0).
+         */
+        fun isAvailable(context: Context): Boolean = runCatching {
+            context.packageManager.getServiceInfo(ComponentName(context, PhoneNotificationListener::class.java), 0); true
+        }.getOrDefault(false)
+
         fun hasAccess(context: Context): Boolean =
             NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 

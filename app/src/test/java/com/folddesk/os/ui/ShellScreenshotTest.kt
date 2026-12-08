@@ -145,7 +145,8 @@ class ShellScreenshotTest {
         compose.onNodeWithContentDescription("Notifications (", substring = true).performClick()
         settle()
         save("13_notifications")
-        compose.onNodeWithText("Phone notifications").assertExists()
+        compose.onNodeWithText("FoldDesk messages").assertExists()
+        compose.onNodeWithText("Phone notifications").assertDoesNotExist()
     }
 
     @Test
