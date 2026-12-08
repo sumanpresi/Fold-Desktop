@@ -90,17 +90,8 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Phone notifications in FoldDesk's notification panel. Only works after the user turns on
-             "Notification access" for FoldDesk; the system binds it with BIND_NOTIFICATION_LISTENER_SERVICE. -->
-        <service
-            android:name=".system.PhoneNotificationListener"
-            android:label="@string/app_name"
-            android:exported="true"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
+        <!-- No NotificationListenerService on purpose: Google Play Protect's "enhanced fraud protection" (India and
+             other regions) blocks installing sideloaded apps that declare one, so FoldDesk could not be installed. -->
 
         <provider
             android:name="androidx.core.content.FileProvider"

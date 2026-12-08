@@ -188,7 +188,7 @@ class ShellScreenshotTest {
         settle()
         save("13_notifications")
         compose.onNodeWithText("FoldDesk messages").assertExists()
-        compose.onNodeWithText("Phone notifications").assertExists() // listener is registered, so the section shows
+        compose.onNodeWithText("Phone notifications").assertDoesNotExist() // no listener: Play Protect blocks sideloaded apps with one
     }
 
     @Test
