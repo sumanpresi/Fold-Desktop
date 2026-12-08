@@ -49,6 +49,10 @@ class ShellScreenshotTest {
     @Test
     fun startButtonOpensStartMenu() {
         settle()
+        // The shell style is saved between tests; these check the default FoldDesk look.
+        androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+            .let { vm -> compose.runOnUiThread { vm.setShellStyle("folddesk") } }
+        settle()
         save("01_desktop")
         compose.onNodeWithContentDescription("Start Menu").performClick()
         settle()
@@ -62,6 +66,10 @@ class ShellScreenshotTest {
 
     @Test
     fun topBarThemeButtonSwitchesTheme() {
+        settle()
+        // The shell style is saved between tests; these check the default FoldDesk look.
+        androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+            .let { vm -> compose.runOnUiThread { vm.setShellStyle("folddesk") } }
         settle()
         compose.onNodeWithContentDescription("Light mode").performClick()
         settle()
