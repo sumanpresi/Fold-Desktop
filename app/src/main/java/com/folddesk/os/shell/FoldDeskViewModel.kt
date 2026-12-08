@@ -146,6 +146,17 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             workspaceManager.ensureDefaultProfilesSeeded()
+            // After a reinstall, rebuild desktops from the small Google-backup snapshot (the database itself
+            // is kept out of cloud backup for privacy).
+            val restored = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.folddesk.os.storage.DesktopCloudSnapshot.restoreIfNeeded(getApplication(), database.workspaceDao())
+            }
+            if (restored > 0) pushNotification("Restored $restored desktops from your Google backup.")
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                database.workspaceDao().observeAll().collect {
+                    com.folddesk.os.storage.DesktopCloudSnapshot.write(getApplication(), it)
+                }
+            }
             webAppRepository.ensureDefaultsSeeded()
             val prefs = preferencesStore.preferencesFlow.first()
             activeWorkspaceId = prefs.activeWorkspaceId

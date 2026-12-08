@@ -127,9 +127,11 @@ fun SettingsWindow(
         Text("Desktop Appearance & Shortcuts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text("Backup & restore", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
-            "Your desktops, icon layout, favourites, taskbar pins, theme, wallpaper choice, default apps and notes are " +
-                "backed up automatically to your Google account (Android backup, about once a day on Wi-Fi while charging) " +
-                "and come back when you reinstall FoldDesk. For an instant copy, save a backup file, for example to Google Drive.",
+            "Automatic Google backup (about once a day on Wi-Fi while charging) keeps only your settings and desktop " +
+                "list: icon layout, favourites, taskbar pins, theme, wallpaper choice and default apps. Your notes, documents, " +
+                "clipboard and browser history are NOT sent to Google; they stay on this phone. To keep everything, " +
+                "including notes and documents, save a backup file. That file holds your private data, so store it " +
+                "somewhere only you can open.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -138,7 +140,8 @@ fun SettingsWindow(
             OutlinedButton(onClick = onImportBackup) { Text("Restore from file…") }
         }
         Text(
-            "Restoring replaces your current desktops and settings, then FoldDesk closes so you can reopen it. " +
+            "Restoring checks the file first, then replaces your current data and FoldDesk closes so you can reopen it. " +
+                "If anything goes wrong while restoring, your previous data is put back. " +
                 "Folder access and gallery wallpapers must be granted again after a reinstall.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant

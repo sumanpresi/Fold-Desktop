@@ -218,15 +218,21 @@ fun BrowserWindow(
                         request: WebResourceRequest?
                     ): Boolean {
                         val target = request?.url?.toString() ?: return true
-                        return handleNavigationDecision(target)
+                        return handleNavigationDecision(target, view)
                     }
 
                     @Suppress("DEPRECATION")
                     override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-                        return handleNavigationDecision(url ?: return true)
+                        return handleNavigationDecision(url ?: return true, view)
                     }
 
-                    private fun handleNavigationDecision(target: String): Boolean {
+                    private fun handleNavigationDecision(target: String, view: WebView? = null): Boolean {
+                        if (UrlSecurityPolicy.isInsecureHttp(target) && UrlSecurityPolicy.isAllowedNavigationUrl(target)) {
+                            // Links and redirects to http:// would fail (cleartext is blocked): follow the https version.
+                            view?.loadUrl(UrlSecurityPolicy.upgradeToHttps(target))
+                            onStatusMessage(UrlSecurityPolicy.HTTP_BLOCKED_MESSAGE)
+                            return true
+                        }
                         if (!UrlSecurityPolicy.isAllowedNavigationUrl(target)) {
                             onStatusMessage("Blocked unsafe navigation or redirect URL.")
                             return true
@@ -305,7 +311,7 @@ fun BrowserWindow(
     fun navigateTo(raw: String) {
         val valid = UrlSecurityPolicy.normalizeAndValidate(BrowserTabStateManager.searchUrlIfQuery(raw) ?: raw)
         if (valid == null) {
-            onStatusMessage("Blocked invalid or unsafe URL. Only http:// and https:// are allowed.")
+            onStatusMessage("Blocked invalid or unsafe address. Only web addresses (https://) can be opened.")
             return
         }
         if (UrlSecurityPolicy.isLikelyOAuthUrl(valid)) {

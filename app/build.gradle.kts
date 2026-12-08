@@ -26,7 +26,7 @@ android {
         targetSdk = 35
         // CI passes its run number so every APK is a newer version than the last.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
-        versionName = "1.9.1"
+        versionName = "1.9.2"
         buildConfigField("String", "BUILD_LABEL", "\"build ${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -67,9 +67,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            // Without a private release key in CI secrets, sign with the shared key so the optimised,
+            // non-debuggable APK still installs over the debug builds Suman already has (same key + package).
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else signingConfigs.getByName("sharedDebug")
         }
     }
 

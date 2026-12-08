@@ -247,7 +247,7 @@ private fun WebAppEditorDialog(
                 if (name.isBlank()) {
                     validationError = "Enter an application name."
                 } else if (validatedUrl == null) {
-                    validationError = "Enter a valid http:// or https:// URL."
+                    validationError = "Enter a valid web address, e.g. https://example.com (http:// is opened as https://)."
                 } else {
                     onSave(
                         CustomWebAppEntity(

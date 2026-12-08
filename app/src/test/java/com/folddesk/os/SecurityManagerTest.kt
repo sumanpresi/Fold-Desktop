@@ -50,4 +50,11 @@ class SecurityManagerTest {
         assertEquals(1, afterClose.size)
         assertEquals("t1", nextActive)
     }
+
+    @Test
+    fun plainHttpIsUpgradedToHttpsToMatchTheNetworkPolicy() {
+        assertEquals("https://example.com/page", UrlSecurityPolicy.normalizeAndValidate("http://example.com/page"))
+        assertTrue(UrlSecurityPolicy.isInsecureHttp("http://example.com"))
+        assertEquals("https://example.com", UrlSecurityPolicy.upgradeToHttps("http://example.com"))
+    }
 }

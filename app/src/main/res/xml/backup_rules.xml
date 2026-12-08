@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Google backup (Android 11 and older): desktops, icons, pins, favourites, settings, notes. -->
+<!-- Google backup (Android 11 and older). Privacy policy (v1.9.2):
+     - Sent: FoldDesk settings (DataStore) and a small desktop list (cloud_backup/desktops.json).
+     - NOT sent: the database (notes, documents, clipboard history, browser history, tasks, calendar),
+       and the encrypted secure preferences. Use Settings > Backup & restore for a full, private backup file. -->
 <full-backup-content>
-    <include domain="database" path="." />
     <include domain="file" path="datastore/" />
-    <!-- Encrypted with a device-only key that cannot be restored on another install. -->
+    <include domain="file" path="cloud_backup/" />
     <exclude domain="sharedpref" path="folddesk_secure_prefs.xml" />
 </full-backup-content>

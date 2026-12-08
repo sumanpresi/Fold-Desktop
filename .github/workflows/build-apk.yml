@@ -119,6 +119,18 @@ jobs:
         if: always()
         run: rm -f "${RUNNER_TEMP}/folddesk-release.jks"
 
+      - name: Attach optimised release APK to the GitHub Release (pushes to main only)
+        if: steps.release_build.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          TAG="v${VERSION}-build${GITHUB_RUN_NUMBER}"
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          cp "$APK" "FoldDeskOS-${VERSION}-release.apk"
+          ls -l app/build/outputs/apk/debug/*.apk "FoldDeskOS-${VERSION}-release.apk"
+          gh release upload "$TAG" "FoldDeskOS-${VERSION}-release.apk" --clobber
+
       - name: Upload Release APK Artifact
         if: steps.release_build.outcome == 'success'
         uses: actions/upload-artifact@v4

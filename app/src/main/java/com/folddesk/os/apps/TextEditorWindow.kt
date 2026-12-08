@@ -105,6 +105,7 @@ fun TextEditorWindow(
     var showSidebar by remember { mutableStateOf(false) }
 
     var safConflictDiskContent by remember { mutableStateOf<String?>(null) }
+    var linkedWriteConflict by remember { mutableStateOf(false) }
     var conflictRemoteDoc by remember { mutableStateOf<EditorDocumentEntity?>(null) }
     var loadedFileTruncated by remember { mutableStateOf(false) }
 
@@ -174,9 +175,21 @@ fun TextEditorWindow(
     }
 
     /** Writes the current text to the linked SAF file (if any). Returns null when the document has no linked file. */
-    suspend fun writeLinkedFile(): Boolean? {
-        val linked = savedDocs.find { it.id == activeDocId }?.linkedUri ?: return null
+    suspend fun writeLinkedFile(force: Boolean = false): Boolean? {
+        val doc = savedDocs.find { it.id == activeDocId }
+        val linked = doc?.linkedUri ?: return null
         if (loadedFileTruncated) return false
+        if (!force && doc.lastSyncedDiskHash != 0) {
+            // Never silently overwrite a newer version: if another app changed the file since FoldDesk last
+            // read or wrote it, stop and let the user choose (Keep my version / Reload disk).
+            val disk = runCatching { fileRepository.readTextFileBounded(Uri.parse(linked)) }.getOrNull()
+            if (disk != null && !disk.truncated && disk.text.hashCode() != doc.lastSyncedDiskHash && disk.text != bodyDraft) {
+                safConflictDiskContent = disk.text
+                linkedWriteConflict = true
+                return false
+            }
+        }
+        linkedWriteConflict = false
         val ok = fileRepository.writeTextFile(Uri.parse(linked), bodyDraft)
         if (ok) markLinkedFileSynced()
         return ok
@@ -216,7 +229,10 @@ fun TextEditorWindow(
                 if (res == null || res is DocumentSaveResult.Saved) {
                     when (writeLinkedFile()) {
                         true -> onStatusMessage("Saved '${titleDraft}' to file & database (Ctrl+S).")
-                        false -> onStatusMessage("Saved locally; writing to the file failed. Use Export.")
+                        false -> onStatusMessage(
+                            if (linkedWriteConflict) "Saved in FoldDesk. The file was changed by another app: choose Keep my version or Reload disk."
+                            else "Saved locally; writing to the file failed. Use Export."
+                        )
                         null -> onStatusMessage("Saved '${titleDraft}' (Ctrl+S).")
                     }
                 }
@@ -373,12 +389,24 @@ fun TextEditorWindow(
                         modifier = Modifier.fillMaxWidth().padding(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Local draft differs from disk.", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { safConflictDiskContent = null }) { Text("Keep Draft") }
+                        Text(
+                            if (linkedWriteConflict) "This file was changed outside FoldDesk." else "Local draft differs from disk.",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            val overwrite = linkedWriteConflict
+                            safConflictDiskContent = null
+                            linkedWriteConflict = false
+                            if (overwrite) scope.launch {
+                                if (writeLinkedFile(force = true) == true) onStatusMessage("Saved your version to the file.")
+                            }
+                        }) { Text(if (linkedWriteConflict) "Keep my version" else "Keep Draft") }
                         TextButton(onClick = {
                             bodyDraft = diskText
                             dirtyTracker.onUserEdit()
                             safConflictDiskContent = null
+                            linkedWriteConflict = false
                             scope.launch {
                                 commitSaveSuspend()
                                 markLinkedFileSynced()
@@ -567,7 +595,9 @@ fun TextEditorWindow(
                         if (res is DocumentSaveResult.Saved || res == null) {
                             when (writeLinkedFile()) {
                                 true -> onStatusMessage("Saved to linked file.")
-                                false -> {
+                                false -> if (linkedWriteConflict) {
+                                    onStatusMessage("The file was changed by another app. Choose Keep my version or Reload disk.")
+                                } else {
                                     onStatusMessage("Could not write to the original file. Choose where to save a copy.")
                                     onExportDocument(titleDraft.ifBlank { "note.md" }, bodyDraft)
                                 }

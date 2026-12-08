@@ -51,40 +51,89 @@ object SettingsBackup {
         count
     }
 
-    /** Reads a backup file into a staging folder. Only known file names are accepted. */
+    /** Largest single file accepted from a backup (guards against corrupt or hostile archives). */
+    private const val MAX_ENTRY_BYTES = 1L shl 30 // 1 GB
+    private const val PREVIOUS = "restore_previous"
+
+    /**
+     * Reads a backup file into a staging folder and checks it before anything is replaced:
+     * the marker file must be present, only known file names are accepted (no paths), each file is size-limited,
+     * and a database must be a readable SQLite file that passes an integrity check and is not from a newer
+     * FoldDesk version. Your current data is untouched until the restore is applied on the next start.
+     */
     fun stageImport(ctx: Context, source: Uri): Result<Unit> = runCatching {
         val dir = File(ctx.filesDir, STAGING).apply { deleteRecursively(); mkdirs() }
-        var marker = false
-        var files = 0
-        ctx.contentResolver.openInputStream(source)!!.use { raw ->
-            ZipInputStream(raw).use { zip ->
-                while (true) {
-                    val e = zip.nextEntry ?: break
-                    val name = e.name
-                    when {
-                        name == "folddesk-backup.txt" -> marker = true
-                        name.startsWith("db/") && name.removePrefix("db/") in dbFiles ||
-                            name == "datastore/$PREFS" -> {
-                            val out = File(dir, name.substringAfter('/'))
-                            out.outputStream().use { zip.copyTo(it) }
-                            files++
+        try {
+            var marker = false
+            var files = 0
+            ctx.contentResolver.openInputStream(source)!!.use { raw ->
+                ZipInputStream(raw).use { zip ->
+                    while (true) {
+                        val e = zip.nextEntry ?: break
+                        val name = e.name
+                        when {
+                            name == "folddesk-backup.txt" -> marker = true
+                            name.startsWith("db/") && name.removePrefix("db/") in dbFiles ||
+                                name == "datastore/$PREFS" -> {
+                                val out = File(dir, name.substringAfter('/'))
+                                out.outputStream().use { copyLimited(zip, it) }
+                                files++
+                            }
                         }
+                        zip.closeEntry()
                     }
-                    zip.closeEntry()
                 }
             }
-        }
-        if (!marker || files == 0) {
+            if (!marker || files == 0) error("This is not a FoldDesk backup file.")
+            File(dir, DB).takeIf { it.exists() }?.let { validateDatabase(it) }
+        } catch (t: Throwable) {
             dir.deleteRecursively()
-            error("This is not a FoldDesk backup file.")
+            throw t
         }
     }
+
+    private fun copyLimited(input: java.io.InputStream, output: java.io.OutputStream) {
+        val buf = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > MAX_ENTRY_BYTES) error("A file in this backup is too large.")
+            output.write(buf, 0, n)
+        }
+    }
+
+    /** Opens the staged database read-only and checks it is intact and not newer than this app. */
+    private fun validateDatabase(file: File) {
+        val header = file.inputStream().use { s -> ByteArray(16).also { s.read(it) } }
+        if (String(header, Charsets.US_ASCII) != "SQLite format 3\u0000") error("The database in this backup is damaged.")
+        val db = android.database.sqlite.SQLiteDatabase.openDatabase(
+            file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+        )
+        try {
+            val ok = db.rawQuery("PRAGMA quick_check", null).use { c -> c.moveToFirst() && c.getString(0) == "ok" }
+            if (!ok) error("The database in this backup is damaged.")
+            if (db.version > CURRENT_DB_VERSION) {
+                error("This backup was made by a newer FoldDesk. Update FoldDesk first, then restore.")
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    /** Must match FoldDeskDatabase's version. */
+    const val CURRENT_DB_VERSION = 3
 
     /** Call first thing at app start, before Room or DataStore are touched. */
     fun applyPendingRestore(ctx: Context) {
         val dir = File(ctx.filesDir, STAGING)
         if (!dir.isDirectory) return
-        runCatching {
+        // Keep the current data aside first, so a failed copy can be rolled back instead of losing everything.
+        val previous = File(ctx.filesDir, PREVIOUS).apply { deleteRecursively(); mkdirs() }
+        val current = dbFiles.map { ctx.getDatabasePath(it) } + prefsFile(ctx)
+        val ok = runCatching {
+            current.filter { it.exists() }.forEach { it.copyTo(File(previous, it.name), overwrite = true) }
             val stagedDb = File(dir, DB)
             if (stagedDb.exists()) {
                 dbFiles.forEach { ctx.getDatabasePath(it).delete() }
@@ -97,7 +146,18 @@ object SettingsBackup {
             if (stagedPrefs.exists()) {
                 stagedPrefs.copyTo(prefsFile(ctx).apply { parentFile?.mkdirs() }, overwrite = true)
             }
+        }.isSuccess
+        if (!ok) {
+            // Roll back to exactly what was there before.
+            runCatching {
+                dbFiles.forEach { ctx.getDatabasePath(it).delete() }
+                previous.listFiles()?.forEach { f ->
+                    val target = if (f.name == PREFS) prefsFile(ctx) else ctx.getDatabasePath(f.name)
+                    f.copyTo(target.apply { parentFile?.mkdirs() }, overwrite = true)
+                }
+            }
         }
         dir.deleteRecursively()
+        // The previous copy is kept until the next restore, as a last-resort safety net.
     }
 }

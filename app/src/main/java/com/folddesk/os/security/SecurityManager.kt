@@ -34,8 +34,12 @@ object UrlSecurityPolicy {
         if (BLOCKED_PREFIXES.any { lower.startsWith(it) }) {
             return null
         }
-        val candidate = if (lower.startsWith("http://") || lower.startsWith("https://")) {
+        val candidate = if (lower.startsWith("https://")) {
             trimmed
+        } else if (lower.startsWith("http://")) {
+            // Plain http is blocked by the app's network security policy (usesCleartextTraffic=false),
+            // so open the secure https version instead of failing with a confusing error.
+            upgradeToHttps(trimmed)
         } else if (trimmed.contains("://")) {
             return null
         } else {
@@ -52,6 +56,15 @@ object UrlSecurityPolicy {
             null
         }
     }
+
+    /** True for a plain-http address, which FoldDesk opens as https (cleartext traffic is not allowed). */
+    fun isInsecureHttp(url: String): Boolean = url.trim().lowercase().startsWith("http://")
+
+    fun upgradeToHttps(url: String): String = "https://" + url.trim().substring("http://".length)
+
+    const val HTTP_BLOCKED_MESSAGE =
+        "FoldDesk only loads secure https:// pages, so this http:// address was opened as https://. " +
+            "If the site has no https version it cannot be opened here."
 
     fun isAllowedNavigationUrl(rawUrl: String): Boolean {
         val trimmed = rawUrl.trim()
@@ -172,9 +185,11 @@ class SecurityManager(private val context: Context) {
             grantedBySystem = true
         ),
         PermissionDisclosure(
-            permissionName = "Cloud Backup Disabled (Local-First)",
+            permissionName = "Google backup: settings only",
             scope = "Manifest & Data Extraction Rules",
-            purpose = "Local Room database, notes, editor drafts, and encrypted preferences are excluded from cloud backups to protect confidential documents.",
+            purpose = "Automatic Google backup includes only FoldDesk settings and the desktop list. The database (notes, documents, " +
+                "clipboard and browser history, tasks, calendar) and encrypted preferences are excluded. A direct phone-to-phone " +
+                "transfer moves everything except encrypted preferences. Full backups are only made when you save a backup file.",
             grantedBySystem = true
         )
     )
