@@ -8,8 +8,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class ExplorerPolicyTest {
     private fun item(name: String, dir: Boolean = false, size: Long = 0, date: Long = 0) =
         SafFileItem(Uri.parse("content://x/$name"), name, dir, if (dir) "vnd.android.document/directory" else "text/plain", size, date)
