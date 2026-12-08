@@ -137,6 +137,11 @@ class AndroidIntegrationManager(private val context: Context) {
         }
     }
 
+    /** Starts any activity (for example an Android settings screen) as a pop-up window over the desktop. */
+    fun startInPopup(intent: Intent): Boolean = runCatching {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), popupOptions().toBundle()); true
+    }.getOrDefault(false)
+
     /**
      * Brings an app's existing window to the front (or opens it as a pop-up if it is not running), asking for
      * the given bounds. Android applies bounds reliably only when it creates a new window; One UI may keep an

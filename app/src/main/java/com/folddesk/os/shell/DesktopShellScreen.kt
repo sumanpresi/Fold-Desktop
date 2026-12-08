@@ -745,7 +745,9 @@ fun DesktopShellScreen(
                                         viewModel.openWindow(InternalAppType.FILE_MANAGER,
                                             payload = com.folddesk.os.windowmanager.WindowPayload(leftRootUri = root, leftPanePath = segs))
                                     },
-                                    onOpenRecycleBin = { viewModel.openRecycleBin() },
+                                    onReleaseLocation = { viewModel.releaseLocation(it) },
+                                    onOpenGallery = { viewModel.openGallery() },
+                                    onOpenPhoneTrash = { viewModel.openPhoneTrash() },
                                     appsThatOpen = { viewModel.integrationManager.appsThatOpen(it) },
                                     onOpenInPopup = { uri, mime, pkg ->
                                         val r = viewModel.integrationManager.openUriInApp(uri, mime, pkg, popup = true)
@@ -1102,7 +1104,13 @@ fun DesktopShellScreen(
                             status = systemStatus,
                             batteryPct = batteryPct,
                             isCharging = isCharging,
-                            onClose = { showQuickSettings = false }
+                            onClose = { showQuickSettings = false },
+                            launchInPopup = { viewModel.integrationManager.startInPopup(it) },
+                            isDark = preferences.themeMode == ThemeMode.DARK || (preferences.themeMode == ThemeMode.SYSTEM && systemIsDark),
+                            onToggleDark = {
+                                val dark = preferences.themeMode == ThemeMode.DARK || (preferences.themeMode == ThemeMode.SYSTEM && systemIsDark)
+                                viewModel.setThemeMode(if (dark) ThemeMode.LIGHT else ThemeMode.DARK)
+                            }
                         )
                     }
                 }

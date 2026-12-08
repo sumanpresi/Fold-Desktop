@@ -798,7 +798,34 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** Recycle Bin: FoldDesk deletes permanently (Android has no shared bin), so open the phone's Files app, which has a Trash. */
+    /** Desktop Recycle Bin: FoldDesk's own Recycle bin in File Explorer (restore / empty). */
     fun openRecycleBin() {
+        openWindow(InternalAppType.FILE_MANAGER, customTitle = "Recycle Bin",
+            payload = WindowPayload(leftRootUri = com.folddesk.os.files.ExplorerPolicy.RECYCLE))
+    }
+
+    /** Stops access to an allowed folder / cloud account. */
+    fun releaseLocation(uri: String) {
+        val app = getApplication<android.app.Application>()
+        runCatching {
+            app.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(uri),
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        if (preferences.value.safTreeUri == uri) setSafTreeUri(null)
+        bumpStorageLocations()
+    }
+
+    /** The phone's gallery (Samsung Gallery / Google Photos) as a pop-up window. */
+    fun openGallery() {
+        val sel = android.content.Intent.makeMainSelectorActivity(android.content.Intent.ACTION_MAIN, android.content.Intent.CATEGORY_APP_GALLERY)
+        if (integrationManager.startInPopup(sel)) return
+        val pm = getApplication<android.app.Application>().packageManager
+        val pkg = listOf("com.sec.android.gallery3d", "com.google.android.apps.photos").firstOrNull { pm.getLaunchIntentForPackage(it) != null }
+        if (pkg != null) launchApp(AppRef.Android(pkg), popup = true) else toast("No gallery app found.")
+    }
+
+    /** The Files app's own Trash, for files deleted outside FoldDesk. */
+    fun openPhoneTrash() {
         val pm = getApplication<android.app.Application>().packageManager
         val pkg = listOf("com.sec.android.app.myfiles", "com.google.android.apps.nbu.files")
             .firstOrNull { pm.getLaunchIntentForPackage(it) != null }

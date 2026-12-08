@@ -4,6 +4,10 @@
     <!-- Only strictly necessary permissions. File access uses SAF with explicit user consent. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Quick settings: show Wi-Fi / Bluetooth on-off state and switch Do not disturb (all normal, install-time permissions) -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <!-- Allows discovering launchable installed apps without requesting QUERY_ALL_PACKAGES -->
     <queries>

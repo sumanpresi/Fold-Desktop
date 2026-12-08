@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoNotDisturbOn
+import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.Tune
@@ -136,8 +138,26 @@ private fun openSettings(context: Context, vararg actions: String): Boolean = ac
  * Wi-Fi or Bluetooth directly, so those tiles open Android's own panel for them.
  */
 @Composable
-fun QuickSettingsPanel(status: SystemStatus, batteryPct: Int, isCharging: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun QuickSettingsPanel(
+    status: SystemStatus,
+    batteryPct: Int,
+    isCharging: Boolean,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    launchInPopup: (Intent) -> Boolean = { false },
+    isDark: Boolean = true,
+    onToggleDark: () -> Unit = {}
+) {
     val context = LocalContext.current
+    val torch = rememberTorch()
+    var states by remember { mutableStateOf(readToggles(context)) }
+    LaunchedEffect(Unit) { while (true) { states = readToggles(context); delay(1500) } }
+    val nm = remember { context.getSystemService(android.app.NotificationManager::class.java) }
+    // Settings screens open as a pop-up window over the desktop, so you never leave FoldDesk.
+    fun popup(vararg actions: String) {
+        val ok = actions.any { a -> launchInPopup(Intent(a)) } || openSettings(context, *actions)
+        if (!ok) android.widget.Toast.makeText(context, "This setting isn't available on this phone.", android.widget.Toast.LENGTH_SHORT).show()
+    }
     val audio = remember { context.getSystemService(AudioManager::class.java) }
     var vol by remember(status.volume) { mutableFloatStateOf(status.volume.toFloat()) }
     var lastNonZero by remember { mutableIntStateOf(status.volume.coerceAtLeast(status.maxVolume / 3)) }
@@ -165,18 +185,39 @@ fun QuickSettingsPanel(status: SystemStatus, batteryPct: Int, isCharging: Boolea
             NetKind.NONE -> "Not connected"
         }
         val tiles = listOf(
-            QsTile(netIcon(status.net), "Wi-Fi", netLabel, status.net == NetKind.WIFI) {
-                openSettings(context, Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_WIFI_SETTINGS)
+            // Android shows its Wi-Fi panel as a small sheet on top of the desktop (apps can't switch Wi-Fi themselves).
+            QsTile(netIcon(status.net), "Wi-Fi", if (states.wifiOn) netLabel else "Off", states.wifiOn) {
+                popup(Settings.Panel.ACTION_WIFI, Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_WIFI_SETTINGS)
             },
-            QsTile(Icons.Default.Bluetooth, "Bluetooth", "Tap to open", false) { openSettings(context, Settings.ACTION_BLUETOOTH_SETTINGS) },
-            QsTile(Icons.Default.AirplanemodeActive, "Airplane mode", "Tap to open", false) { openSettings(context, Settings.ACTION_AIRPLANE_MODE_SETTINGS) },
-            QsTile(Icons.Default.BatterySaver, "Battery saver", "$batteryPct%" + if (isCharging) " · charging" else "", false) {
-                openSettings(context, Settings.ACTION_BATTERY_SAVER_SETTINGS, Settings.ACTION_SETTINGS)
+            QsTile(Icons.Default.Bluetooth, "Bluetooth", if (states.bluetoothOn) "On" else "Off", states.bluetoothOn) {
+                popup(Settings.ACTION_BLUETOOTH_SETTINGS)
             },
-            QsTile(Icons.Default.DoNotDisturbOn, "Do not disturb", "Tap to open", false) {
-                openSettings(context, "android.settings.ZEN_MODE_SETTINGS", Settings.ACTION_SOUND_SETTINGS)
+            // Works directly: the camera flash.
+            QsTile(Icons.Default.FlashlightOn, "Flashlight", if (torch.on) "On" else if (torch.available) "Off" else "Not available", torch.on) {
+                torch.toggle()
             },
-            QsTile(Icons.Default.Settings, "All settings", "Android", false) { openSettings(context, Settings.ACTION_SETTINGS) }
+            // Works directly once Android's "Do not disturb access" is allowed for FoldDesk.
+            QsTile(Icons.Default.DoNotDisturbOn, "Do not disturb", if (states.dndOn) "On" else "Off", states.dndOn) {
+                if (nm?.isNotificationPolicyAccessGranted == true) {
+                    nm.setInterruptionFilter(
+                        if (states.dndOn) android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+                        else android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                    )
+                    states = readToggles(context)
+                } else {
+                    android.widget.Toast.makeText(context, "Allow FoldDesk OS once, then this switch works from the desktop.", android.widget.Toast.LENGTH_LONG).show()
+                    popup(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                }
+            },
+            // Works directly: FoldDesk's own light/dark look.
+            QsTile(Icons.Default.DarkMode, "Dark mode", if (isDark) "On" else "Off", isDark) { onToggleDark() },
+            QsTile(Icons.Default.BatterySaver, "Battery saver", if (states.saverOn) "On · $batteryPct%" else "$batteryPct%" + if (isCharging) " · charging" else "", states.saverOn) {
+                popup(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+            },
+            QsTile(Icons.Default.AirplanemodeActive, "Airplane mode", if (states.airplaneOn) "On" else "Off", states.airplaneOn) {
+                popup(Settings.ACTION_AIRPLANE_MODE_SETTINGS)
+            },
+            QsTile(Icons.Default.Settings, "All settings", "Pop-up", false) { popup(Settings.ACTION_SETTINGS) }
         )
         tiles.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -196,7 +237,7 @@ fun QuickSettingsPanel(status: SystemStatus, batteryPct: Int, isCharging: Boolea
                 valueRange = 0f..status.maxVolume.toFloat(),
                 modifier = Modifier.weight(1f).semantics { contentDescription = "Volume" }
             )
-            IconButton(onClick = { openSettings(context, Settings.Panel.ACTION_VOLUME, Settings.ACTION_SOUND_SETTINGS) }, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = { popup(Settings.Panel.ACTION_VOLUME, Settings.ACTION_SOUND_SETTINGS) }, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Default.Tune, contentDescription = "All volumes", modifier = Modifier.size(18.dp))
             }
         }
@@ -216,6 +257,47 @@ fun QuickSettingsPanel(status: SystemStatus, batteryPct: Int, isCharging: Boolea
                 activity.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = -1f } }
             }) { Text("Auto", style = MaterialTheme.typography.labelSmall) }
         }
+    }
+}
+
+private data class Toggles(val wifiOn: Boolean, val bluetoothOn: Boolean, val saverOn: Boolean, val airplaneOn: Boolean, val dndOn: Boolean)
+
+private fun readToggles(context: Context): Toggles {
+    val wifi = runCatching { context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled == true }.getOrDefault(false)
+    val bt = runCatching { context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled == true }.getOrDefault(false)
+    val saver = runCatching { context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true }.getOrDefault(false)
+    val airplane = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1 }.getOrDefault(false)
+    val dnd = runCatching {
+        val f = context.getSystemService(android.app.NotificationManager::class.java)?.currentInterruptionFilter
+        f != null && f != android.app.NotificationManager.INTERRUPTION_FILTER_ALL && f != android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+    }.getOrDefault(false)
+    return Toggles(wifi, bt, saver, airplane, dnd)
+}
+
+private class TorchState(val available: Boolean, val on: Boolean, val toggle: () -> Unit)
+
+/** Camera flash as a flashlight (no permission needed). */
+@Composable
+private fun rememberTorch(): TorchState {
+    val context = LocalContext.current
+    val cm = remember { context.getSystemService(android.hardware.camera2.CameraManager::class.java) }
+    val camId = remember {
+        runCatching {
+            cm?.cameraIdList?.firstOrNull { id ->
+                cm.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+        }.getOrNull()
+    }
+    var on by remember { mutableStateOf(false) }
+    DisposableEffect(camId) {
+        val cb = object : android.hardware.camera2.CameraManager.TorchCallback() {
+            override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { if (cameraId == camId) on = enabled }
+        }
+        runCatching { cm?.registerTorchCallback(cb, android.os.Handler(android.os.Looper.getMainLooper())) }
+        onDispose { runCatching { cm?.unregisterTorchCallback(cb) } }
+    }
+    return TorchState(camId != null, on) {
+        camId?.let { id -> runCatching { cm?.setTorchMode(id, !on) } }
     }
 }
 

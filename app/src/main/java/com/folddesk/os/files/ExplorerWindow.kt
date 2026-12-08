@@ -66,6 +66,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.automirrored.filled.ViewList
@@ -135,6 +137,9 @@ enum class ExplorerSortField { NAME, DATE, TYPE, SIZE }
 /** Pure, JVM-testable helpers for the Windows-style File Explorer. */
 object ExplorerPolicy {
     const val THIS_PC = "folddesk:thispc"
+    const val PHONE = "folddesk:phone"
+    const val RECYCLE = "folddesk:recycle"
+    const val PRIMARY_ROOT_DOC_ID = "primary:"
     const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
     val knownFolders = listOf(
@@ -228,7 +233,13 @@ fun ExplorerWindow(
     /** Android apps that can open a MIME type: (package, label). */
     appsThatOpen: (String) -> List<Pair<String, String>> = { emptyList() },
     /** Opens the file in that Android app as a pop-up window. */
-    onOpenInPopup: (Uri, String, String) -> Unit = { _, _, _ -> }
+    onOpenInPopup: (Uri, String, String) -> Unit = { _, _, _ -> },
+    /** Stops FoldDesk's access to an allowed folder or cloud account ("Disconnect"). */
+    onReleaseLocation: (String) -> Unit = {},
+    /** Opens the phone's gallery app as a pop-up window. */
+    onOpenGallery: () -> Unit = {},
+    /** Opens the Files app's own Trash (for files deleted outside FoldDesk). */
+    onOpenPhoneTrash: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -261,7 +272,13 @@ fun ExplorerWindow(
     }
 
     val isThisPc = place.rootUri == ExplorerPolicy.THIS_PC
-    val rootDoc = remember(place.rootUri) { if (isThisPc) null else DocumentFile.fromTreeUri(context, Uri.parse(place.rootUri)) }
+    val isPhone = place.rootUri == ExplorerPolicy.PHONE
+    val isRecycle = place.rootUri == ExplorerPolicy.RECYCLE
+    val isVirtual = place.rootUri.startsWith("folddesk:")
+    val recycleBin = remember { RecycleBin(context.applicationContext) }
+    val rootDoc = remember(place.rootUri) { if (isVirtual) null else runCatching { DocumentFile.fromTreeUri(context, Uri.parse(place.rootUri)) }.getOrNull() }
+    val isPicturesRoot = ExplorerPolicy.grantedTreeFor("primary:Pictures", listOf(place.rootUri)) != null ||
+        ExplorerPolicy.grantedTreeFor("primary:DCIM", listOf(place.rootUri)) != null
     val stack = remember(rootDoc, place.segments) { fileRepository.resolvePathFromRoot(rootDoc, place.segments) }
     val currentDoc = stack.lastOrNull()
     val rootLabel = remember(place.rootUri, storageLocations) {
@@ -318,6 +335,7 @@ fun ExplorerWindow(
         if (currentDoc == null) { items = emptyList(); return@LaunchedEffect }
         loading = true
         items = runCatching { fileRepository.listChildrenFromDocument(currentDoc) }.getOrDefault(emptyList())
+            .filter { it.name != RecycleBin.BIN_FOLDER }
         loading = false
     }
 
@@ -446,7 +464,7 @@ fun ExplorerWindow(
                     }
                     VerticalDivider(Modifier.height(24.dp).padding(horizontal = 6.dp))
                     Box {
-                        ToolbarButton(Icons.Default.SwapVert, "Sort", enabled = !isThisPc, showLabel = true) { showSortMenu = true }
+                        ToolbarButton(Icons.Default.SwapVert, "Sort", enabled = !isVirtual, showLabel = true) { showSortMenu = true }
                         DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                             listOf(ExplorerSortField.NAME to "Name", ExplorerSortField.DATE to "Date modified", ExplorerSortField.TYPE to "Type", ExplorerSortField.SIZE to "Size").forEach { (f, l) ->
                                 DropdownMenuItem(text = { Text((if (sortField == f) "• " else "   ") + l) }, onClick = { sortField = f; showSortMenu = false })
@@ -471,7 +489,8 @@ fun ExplorerWindow(
                         DropdownMenuItem(text = { Text("Open in new window") }, onClick = { showMoreMenu = false; onOpenInNewWindow(place.rootUri, place.segments) })
                     }
                 }
-                if (!narrow) ToolbarButton(Icons.Outlined.Info, "Details", enabled = !isThisPc, showLabel = true) { showDetailsPane = !showDetailsPane }
+                if (isPicturesRoot) ToolbarButton(Icons.Default.PhotoLibrary, "Gallery", enabled = true, showLabel = !narrow) { onOpenGallery() }
+                if (!narrow) ToolbarButton(Icons.Outlined.Info, "Details", enabled = !isVirtual, showLabel = true) { showDetailsPane = !showDetailsPane }
                 IconButton(onClick = { reloadKey++ }, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh", modifier = Modifier.size(18.dp))
                 }
@@ -511,7 +530,10 @@ fun ExplorerWindow(
                 ) {
                     Icon(Icons.Default.Laptop, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                     Crumb("This PC") { go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList())) }
-                    if (!isThisPc) {
+                    if (isPhone || isRecycle) {
+                        CrumbSep()
+                        Crumb(if (isPhone) "Phone storage" else "Recycle bin") {}
+                    } else if (!isThisPc) {
                         CrumbSep()
                         Crumb(rootLabel) { go(place.copy(segments = emptyList())) }
                         place.segments.forEachIndexed { i, seg ->
@@ -570,9 +592,12 @@ fun ExplorerWindow(
                     storageLocations.filter { loc -> !loc.isExternalDrive && !loc.isCloud && loc.uri != authorizedTreeUri &&
                         ExplorerPolicy.knownFolders.none { ExplorerPolicy.grantedTreeFor(it.docId, listOf(loc.uri)) != null } }
                         .forEach { loc ->
-                            NavItem(Icons.Default.Folder, FolderYellow, loc.label.substringAfterLast(" / "), narrow, place.rootUri == loc.uri) {
-                                go(ExplorerPlace(loc.uri, emptyList()))
-                            }
+                            LocationNavItem(Icons.Default.Folder, FolderYellow, loc.label.substringAfterLast(" / "), narrow, place.rootUri == loc.uri,
+                                onOpen = { go(ExplorerPlace(loc.uri, emptyList())) },
+                                onDisconnect = {
+                                    if (place.rootUri == loc.uri) go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
+                                    onReleaseLocation(loc.uri)
+                                })
                         }
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     NavItem(Icons.Default.Laptop, MaterialTheme.colorScheme.primary, "This PC", narrow, isThisPc) {
@@ -580,11 +605,9 @@ fun ExplorerWindow(
                     }
                     NavItem(
                         Icons.Default.PhoneAndroid, Color(0xFF4FC3F7), "Phone storage", narrow,
-                        authorizedTreeUri != null && place.rootUri == authorizedTreeUri, indent = true,
-                        sub = phoneDrive?.let { "${formatGb(it.totalBytes - it.freeBytes)} / ${formatGb(it.totalBytes)}" }
-                    ) {
-                        if (authorizedTreeUri != null) go(ExplorerPlace(authorizedTreeUri, emptyList())) else onRequestFolderGrant(null)
-                    }
+                        isPhone, indent = true,
+                        sub = phoneDrive?.takeIf { it.totalBytes > 0 }?.let { "${formatGb(it.totalBytes - it.freeBytes)} / ${formatGb(it.totalBytes)}" }
+                    ) { go(ExplorerPlace(ExplorerPolicy.PHONE, emptyList())) }
                     storageLocations.filter { it.isExternalDrive }.forEach { loc ->
                         NavItem(Icons.Default.Usb, Color(0xFF90A4AE), loc.label, narrow, place.rootUri == loc.uri, indent = true) {
                             go(ExplorerPlace(loc.uri, emptyList()))
@@ -595,19 +618,36 @@ fun ExplorerWindow(
                     if (!narrow) NavHeader("Cloud storage", Icons.Default.Cloud)
                     cloudProviders.filter { it.installed }.forEach { p ->
                         val locs = cloudLocations.filter { it.providerPackage == p.packageName }
-                        NavItem(Icons.Default.Cloud, Color(p.brandColor), p.name, narrow,
-                            locs.size == 1 && place.rootUri == locs.first().uri) { openCloud(p) }
-                        if (locs.size > 1) locs.forEach { loc ->
-                            NavItem(Icons.Default.Folder, FolderYellow, loc.label.substringAfter(" / "), narrow, place.rootUri == loc.uri, indent = true) {
-                                go(ExplorerPlace(loc.uri, emptyList()))
-                            }
+                        NavItem(Icons.Default.Cloud, Color(p.brandColor), p.name, narrow, false) { openCloud(p) }
+                        // Each connected account/folder separately (two Google accounts = two entries). Long-press: Disconnect.
+                        locs.forEach { loc ->
+                            LocationNavItem(
+                                icon = Icons.Default.Folder, tint = FolderYellow,
+                                label = loc.label.substringAfter(" / ", loc.label), iconOnly = narrow,
+                                selected = place.rootUri == loc.uri,
+                                onOpen = { go(ExplorerPlace(loc.uri, emptyList())) },
+                                onDisconnect = {
+                                    if (place.rootUri == loc.uri) go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
+                                    onReleaseLocation(loc.uri)
+                                    onStatusMessage("Disconnected ${loc.label}. To sign out of the account itself, use the ${p.name} app.")
+                                },
+                                disconnectLabel = "Disconnect (sign out of File Explorer)"
+                            )
+                        }
+                        if (!narrow) NavItem(Icons.Default.Add, MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (locs.isEmpty()) "Connect…" else "Add another account or folder", narrow, false, indent = true) {
+                            pendingCloud = p
+                            go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
+                            pendingCloud = p
                         }
                     }
                     NavItem(Icons.Default.Add, MaterialTheme.colorScheme.onSurfaceVariant, "Add cloud folder…", narrow, false) {
                         onRequestFolderGrant(null)
                     }
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                    NavItem(Icons.Default.Delete, MaterialTheme.colorScheme.onSurfaceVariant, "Recycle bin", narrow, false) { onOpenRecycleBin() }
+                    NavItem(Icons.Default.Delete, MaterialTheme.colorScheme.onSurfaceVariant, "Recycle bin", narrow, isRecycle) {
+                        go(ExplorerPlace(ExplorerPolicy.RECYCLE, emptyList()))
+                    }
                 }
                 VerticalDivider()
 
@@ -630,16 +670,39 @@ fun ExplorerWindow(
                                 onRequestFolderGrant(DocumentsContract.buildDocumentUri(ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY, f.docId))
                             },
                             onOpenDrive = { d ->
-                                if (d.isInternal) {
-                                    if (authorizedTreeUri != null) go(ExplorerPlace(authorizedTreeUri, emptyList()))
-                                    else onRequestFolderGrant(null)
-                                } else {
+                                if (d.isInternal) go(ExplorerPlace(ExplorerPolicy.PHONE, emptyList())) else {
                                     val loc = storageLocations.firstOrNull { it.isExternalDrive && it.label.startsWith(d.label, ignoreCase = true) }
                                         ?: storageLocations.firstOrNull { it.isExternalDrive }
                                     if (loc != null) go(ExplorerPlace(loc.uri, emptyList())) else onOpenExternalDrive(d)
                                 }
                             },
                             refreshKey = storageLocations
+                        )
+                    } else if (isPhone) {
+                        PhoneStorageView(
+                            phoneDrive = phoneDrive,
+                            locations = grantedTrees.filter { uri ->
+                                runCatching { Uri.parse(uri).authority == ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY &&
+                                    DocumentsContract.getTreeDocumentId(Uri.parse(uri)).startsWith("primary:") }.getOrDefault(false)
+                            },
+                            labelOf = { uri ->
+                                ExplorerPolicy.knownFolders.firstOrNull { ExplorerPolicy.grantedTreeFor(it.docId, listOf(uri)) != null }?.label
+                                    ?: runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(uri)).substringAfter(':').ifBlank { "Phone storage" } }.getOrDefault("Folder")
+                            },
+                            onOpen = { go(ExplorerPlace(it, emptyList())) },
+                            onAdd = { onRequestFolderGrant(DocumentsContract.buildDocumentUri(ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY, ExplorerPolicy.PRIMARY_ROOT_DOC_ID)) },
+                            onDisconnect = { onReleaseLocation(it) }
+                        )
+                    } else if (isRecycle) {
+                        RecycleBinView(
+                            bin = recycleBin,
+                            rootLabelOf = { uri ->
+                                ExplorerPolicy.knownFolders.firstOrNull { ExplorerPolicy.grantedTreeFor(it.docId, listOf(uri)) != null }?.label
+                                    ?: storageLocations.firstOrNull { it.uri == uri }?.label?.substringAfterLast(" / ")
+                                    ?: runCatching { DocumentFile.fromTreeUri(context, Uri.parse(uri))?.name }.getOrNull() ?: "Folder"
+                            },
+                            onStatusMessage = onStatusMessage,
+                            onOpenPhoneTrash = onOpenPhoneTrash
                         )
                     } else if (currentDoc == null) {
                         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -832,7 +895,7 @@ fun ExplorerWindow(
                 } else {
                     Text(
                         modifier = Modifier.weight(1f),
-                        text = if (isThisPc) "This PC" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
+                        text = if (isThisPc) "This PC" else if (isPhone) "Phone storage" else if (isRecycle) "Recycle bin" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
                             (if (selected.isNotEmpty()) "    ${selected.size} selected" else "") +
                             (clipboard?.let { "    ${it.first.size} on clipboard (${if (it.second) "cut" else "copy"})" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
@@ -987,19 +1050,42 @@ fun ExplorerWindow(
     }
     if (deleteTargets.isNotEmpty()) {
         val targets = deleteTargets
+        val parent = currentDoc
+        val canRecycle = parent != null && targets.all { t -> items.any { it.uri == t.uri } }
         AlertDialog(
             onDismissRequest = { deleteTargets = emptyList() },
             title = { Text("Delete ${if (targets.size == 1) "'${targets.first().name}'" else "${targets.size} items"}?") },
-            text = { Text("This deletes permanently. Android doesn't give apps a shared Recycle Bin, so it can't be undone.") },
+            text = {
+                Text(
+                    if (canRecycle) "Move to the Recycle bin (you can restore it later), or delete permanently."
+                    else "This deletes permanently and can't be undone."
+                )
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    deleteTargets = emptyList()
-                    scope.launch {
-                        val done = targets.count { fileRepository.deleteItem(it.uri) }
-                        onStatusMessage("Deleted $done of ${targets.size} item(s).")
-                        reloadKey++
-                    }
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                Row {
+                    if (canRecycle) TextButton(onClick = {
+                        deleteTargets = emptyList()
+                        scope.launch {
+                            var moved = 0
+                            targets.forEach { t -> if (recycleBin.recycle(t, place.rootUri, place.segments, parent!!.uri)) moved++ }
+                            onStatusMessage(
+                                if (moved == targets.size) "Moved $moved item(s) to the Recycle bin."
+                                else "Moved $moved of ${targets.size} to the Recycle bin. This folder (often a cloud folder) can't move files; use Delete permanently for the rest."
+                            )
+                            selected = emptySet()
+                            reloadKey++
+                        }
+                    }) { Text("Recycle bin") }
+                    TextButton(onClick = {
+                        deleteTargets = emptyList()
+                        scope.launch {
+                            val done = targets.count { fileRepository.deleteItem(it.uri) }
+                            onStatusMessage("Deleted $done of ${targets.size} item(s) permanently.")
+                            selected = emptySet()
+                            reloadKey++
+                        }
+                    }) { Text("Delete permanently", color = MaterialTheme.colorScheme.error) }
+                }
             },
             dismissButton = { TextButton(onClick = { deleteTargets = emptyList() }) { Text("Cancel") } }
         )
@@ -1280,7 +1366,10 @@ private fun ThisPcView(
                         "Make sure you're signed in to the ${p.name} app. Tap Connect, open the menu (☰) in the picker, choose ${p.name}, " +
                             "open the folder you want (or the top folder) and tap \"Use this folder\". It then opens here like a drive: " +
                             "browse, copy, paste, rename and delete. FoldDesk never sees your password. " +
-                            "If ${p.name} doesn't allow choosing a folder, open the app instead.",
+                            "If ${p.name} doesn't allow choosing a folder, open the app instead." +
+                            (if (p.name == "Google Drive") "\n\nTwo Google accounts: each account added to this phone shows as its own Drive in the picker's menu (☰), " +
+                                "so connect them one after the other. If the second account is missing, add it in the Google Drive app (tap your photo, then Add another account)." else "") +
+                            "\n\nTo disconnect later, long-press the folder in the left pane.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Row {
@@ -1365,3 +1454,177 @@ private fun ThisPcView(
     }
 }
 
+
+
+/** Navigation entry for an allowed folder or cloud account, with a long-press / right-click "Disconnect" menu. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LocationNavItem(
+    icon: ImageVector, tint: Color, label: String, iconOnly: Boolean, selected: Boolean,
+    onOpen: () -> Unit, onDisconnect: () -> Unit, disconnectLabel: String = "Disconnect"
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 1.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
+                .semantics { contentDescription = label }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) { e.changes.forEach { it.consume() }; menu = true }
+                        }
+                    }
+                }
+                .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
+                .padding(start = if (iconOnly) 10.dp else 22.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            if (!iconOnly) {
+                Spacer(Modifier.width(10.dp))
+                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; onOpen() })
+            DropdownMenuItem(text = { Text(disconnectLabel) }, onClick = { menu = false; onDisconnect() })
+        }
+    }
+}
+
+/** "Phone storage": capacity, then every phone folder FoldDesk may open, and a button to add another. */
+@Composable
+private fun PhoneStorageView(
+    phoneDrive: DriveCapacity?,
+    locations: List<String>,
+    labelOf: (String) -> String,
+    onOpen: (String) -> Unit,
+    onAdd: () -> Unit,
+    onDisconnect: (String) -> Unit
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = Color(0xFF4FC3F7), modifier = Modifier.size(40.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Phone storage", style = MaterialTheme.typography.titleMedium)
+                phoneDrive?.takeIf { it.totalBytes > 0 }?.let { d ->
+                    LinearProgressIndicator(progress = { d.usedFraction }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    Text("${formatGb(d.freeBytes)} free of ${formatGb(d.totalBytes)}", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Folders on this phone", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "Android lets File Explorer open phone folders you allow once. Long-press a folder to disconnect it.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+        locations.forEach { uri ->
+            LocationNavItem(Icons.Default.Folder, FolderYellow, labelOf(uri), false, false, onOpen = { onOpen(uri) }, onDisconnect = { onDisconnect(uri) })
+        }
+        if (locations.isEmpty()) Text("No phone folders allowed yet.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
+        TextButton(onClick = onAdd) { Text("+ Add a folder from phone storage…") }
+    }
+}
+
+/** FoldDesk's Recycle bin: restore or delete permanently, like Windows. */
+@Composable
+private fun RecycleBinView(
+    bin: RecycleBin,
+    rootLabelOf: (String) -> String,
+    onStatusMessage: (String) -> Unit,
+    onOpenPhoneTrash: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var entries by remember { mutableStateOf<List<RecycledEntry>?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    var sel by remember { mutableStateOf(setOf<String>()) }
+    var confirmEmpty by remember { mutableStateOf(false) }
+    LaunchedEffect(reload) { entries = bin.list(); sel = sel.filter { k -> entries.orEmpty().any { it.binUri == k } }.toSet() }
+    val list = entries.orEmpty()
+    val chosen = list.filter { it.binUri in sel }
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            ToolbarButton(Icons.Default.RestoreFromTrash, "Restore", enabled = chosen.isNotEmpty(), showLabel = true) {
+                scope.launch {
+                    val ok = chosen.count { bin.restore(it) }
+                    onStatusMessage("Restored $ok of ${chosen.size} item(s) to where they were.")
+                    sel = emptySet(); reload++
+                }
+            }
+            ToolbarButton(Icons.Default.Delete, "Delete permanently", enabled = chosen.isNotEmpty(), showLabel = true) {
+                scope.launch {
+                    val ok = chosen.count { bin.deleteForever(it) }
+                    onStatusMessage("Deleted $ok item(s) permanently.")
+                    sel = emptySet(); reload++
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { confirmEmpty = true }, enabled = list.isNotEmpty()) { Text("Empty Recycle bin") }
+        }
+        HorizontalDivider()
+        if (entries == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("Loading…") }
+        else if (list.isEmpty()) Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("The Recycle bin is empty.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            Text("Files you delete in File Explorer come here first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(list, key = { it.binUri }) { e ->
+                val on = e.binUri in sel
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                        .clickable { sel = if (on) sel - e.binUri else sel + e.binUri }
+                        .padding(horizontal = 6.dp, vertical = 7.dp)
+                ) {
+                    Checkbox(checked = on, onCheckedChange = { sel = if (on) sel - e.binUri else sel + e.binUri }, modifier = Modifier.size(32.dp))
+                    val fake = SafFileItem(Uri.parse(e.binUri), e.name, e.isDirectory, "", e.sizeBytes, e.deletedAt)
+                    val (ic, tint) = iconFor(fake)
+                    Icon(ic, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(e.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("From ${e.locationLabel(rootLabelOf(e.rootUri))}", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text("Deleted " + ExplorerPolicy.formatDate(e.deletedAt), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(170.dp))
+                    Text(ExplorerPolicy.formatSize(fake), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, modifier = Modifier.width(72.dp))
+                }
+            }
+        }
+        HorizontalDivider()
+        TextButton(onClick = onOpenPhoneTrash, modifier = Modifier.padding(start = 6.dp)) {
+            Text("Files deleted in other apps? Open the phone's Trash (My Files)")
+        }
+    }
+    if (confirmEmpty) AlertDialog(
+        onDismissRequest = { confirmEmpty = false },
+        title = { Text("Empty the Recycle bin?") },
+        text = { Text("${list.size} item(s) will be deleted permanently.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmEmpty = false
+                scope.launch {
+                    val ok = list.count { bin.deleteForever(it) }
+                    onStatusMessage("Emptied the Recycle bin ($ok item(s) deleted).")
+                    reload++
+                }
+            }) { Text("Empty", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text("Cancel") } }
+    )
+}

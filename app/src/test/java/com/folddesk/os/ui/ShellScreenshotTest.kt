@@ -150,6 +150,24 @@ class ShellScreenshotTest {
     }
 
     @Test
+    fun recycleBinOpensInFileExplorer() {
+        settle()
+        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+        compose.runOnUiThread {
+            vm.setShellStyle("windows11")
+            vm.windows.value.forEach { vm.closeWindow(it.id) }
+            vm.openRecycleBin()
+        }
+        settle()
+        save("14_recycle_bin")
+        compose.onNodeWithText("The Recycle bin is empty.").assertExists()
+        compose.onNodeWithContentDescription("Phone storage").performClick()
+        settle()
+        save("15_phone_storage")
+        compose.onNodeWithText("Folders on this phone").assertExists()
+    }
+
+    @Test
     fun windows11LightStyle() {
         settle()
         val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
