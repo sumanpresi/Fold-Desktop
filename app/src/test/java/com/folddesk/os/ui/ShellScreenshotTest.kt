@@ -188,7 +188,7 @@ class ShellScreenshotTest {
         settle()
         save("13_notifications")
         compose.onNodeWithText("FoldDesk messages").assertExists()
-        compose.onNodeWithText("Phone notifications").assertDoesNotExist()
+        compose.onNodeWithText("Phone notifications").assertExists() // listener is registered, so the section shows
     }
 
     @Test
