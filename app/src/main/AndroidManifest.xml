@@ -19,6 +19,10 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="*/*" />
         </intent>
+        <!-- Cloud storage apps (Google Drive, OneDrive, Dropbox...) that share files through Android's file picker -->
+        <intent>
+            <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+        </intent>
     </queries>
 
     <application

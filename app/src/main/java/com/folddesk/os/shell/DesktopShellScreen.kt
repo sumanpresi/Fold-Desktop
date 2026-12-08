@@ -545,7 +545,7 @@ fun DesktopShellScreen(
                         when {
                             ref != null -> DesktopAppTile(
                                 ref = ref,
-                                label = viewModel.labelFor(ref),
+                                label = viewModel.labelFor(ref).let { if (win11Shell && it == "File Manager") "File Explorer" else it },
                                 installedApps = installedApps,
                                 iconSizeDp = deskIconDp,
                                 isFavorite = favoriteRefs.any { it.key == ref.key },

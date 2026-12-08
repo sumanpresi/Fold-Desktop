@@ -41,4 +41,13 @@ class ExplorerPolicyTest {
         assertEquals("File folder", ExplorerPolicy.typeOf(item("d", dir = true)))
         assertEquals("Text Document", ExplorerPolicy.typeOf(item("n.txt")))
     }
+
+    @Test fun cloudProvidersInstalledFirstThenGetApp() {
+        val list = com.folddesk.os.files.CloudProviders.merge(listOf("com.example.cloud", "com.microsoft.skydrive")) { if (it == "com.example.cloud") "Acme Cloud" else null }
+        assertEquals("OneDrive", list[0].name)
+        assertEquals("Acme Cloud", list[1].name)
+        assertEquals(true, list[1].installed)
+        assertEquals("Google Drive", list[2].name)
+        assertEquals(false, list[2].installed)
+    }
 }

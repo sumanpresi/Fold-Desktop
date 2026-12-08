@@ -1,6 +1,7 @@
 package com.folddesk.os.ui
 
 import android.graphics.Bitmap
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -121,6 +122,7 @@ class ShellScreenshotTest {
         compose.onNodeWithContentDescription("Folder Documents").assertExists()
         compose.onNodeWithContentDescription("New").assertExists()
         compose.onNodeWithContentDescription("Sort").assertExists()
+        compose.onNodeWithContentDescription("Cloud Google Drive").performScrollTo().assertExists()
     }
 
     @Test

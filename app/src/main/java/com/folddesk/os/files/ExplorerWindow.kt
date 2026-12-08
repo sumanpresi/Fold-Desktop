@@ -56,6 +56,8 @@ import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.AlertDialog
@@ -222,12 +224,16 @@ fun ExplorerWindow(
     var backStack by remember { mutableStateOf(listOf<ExplorerPlace>()) }
     var forwardStack by remember { mutableStateOf(listOf<ExplorerPlace>()) }
     var pendingGrant by remember { mutableStateOf<KnownFolder?>(null) }
+    var pendingCloud by remember { mutableStateOf<CloudProvider?>(null) }
+    val cloudProviders = remember(storageLocations) { CloudProviders.discover(context) }
+    val cloudLocations = storageLocations.filter { it.isCloud }
 
     fun go(next: ExplorerPlace, remember: Boolean = true) {
         if (next == place) return
         if (remember) { backStack = backStack + place; forwardStack = emptyList() }
         place = next
         pendingGrant = null
+        pendingCloud = null
         onPayloadChange { it.copy(leftRootUri = next.rootUri, leftPanePath = next.segments) }
     }
 
@@ -237,7 +243,9 @@ fun ExplorerWindow(
     val currentDoc = stack.lastOrNull()
     val rootLabel = remember(place.rootUri, storageLocations) {
         ExplorerPolicy.knownFolders.firstOrNull { ExplorerPolicy.grantedTreeFor(it.docId, listOf(place.rootUri)) != null }?.label
-            ?: storageLocations.firstOrNull { it.uri == place.rootUri }?.label?.substringAfterLast(" / ")
+            ?: storageLocations.firstOrNull { it.uri == place.rootUri }?.let { loc ->
+                if (loc.isCloud) loc.label.replace(" / ", " › ") else loc.label.substringAfterLast(" / ")
+            }
             ?: rootDoc?.name ?: "Folder"
     }
 
@@ -286,6 +294,16 @@ fun ExplorerWindow(
         if (granted != null) go(ExplorerPlace(granted, emptyList())) else {
             go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
             pendingGrant = folder
+        }
+    }
+
+    /** Cloud app: open its connected folder like a drive; otherwise explain how to connect it. */
+    fun openCloud(p: CloudProvider) {
+        val loc = cloudLocations.firstOrNull { it.providerPackage == p.packageName }
+        when {
+            loc != null -> go(ExplorerPlace(loc.uri, emptyList()))
+            p.installed -> { go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList())); pendingGrant = null; pendingCloud = p }
+            else -> if (!CloudProviders.openStore(context, p.packageName)) onStatusMessage("Install ${p.name} from the Play Store, then connect it here.")
         }
     }
 
@@ -461,7 +479,7 @@ fun ExplorerWindow(
                         val granted = ExplorerPolicy.grantedTreeFor(f.docId, grantedTrees)
                         NavItem(f.icon, f.tint, f.label, narrow, granted != null && place.rootUri == granted) { openKnown(f) }
                     }
-                    storageLocations.filter { loc -> !loc.isExternalDrive && loc.uri != authorizedTreeUri &&
+                    storageLocations.filter { loc -> !loc.isExternalDrive && !loc.isCloud && loc.uri != authorizedTreeUri &&
                         ExplorerPolicy.knownFolders.none { ExplorerPolicy.grantedTreeFor(it.docId, listOf(loc.uri)) != null } }
                         .forEach { loc ->
                             NavItem(Icons.Default.Folder, FolderYellow, loc.label.substringAfterLast(" / "), narrow, place.rootUri == loc.uri) {
@@ -477,6 +495,22 @@ fun ExplorerWindow(
                             go(ExplorerPlace(loc.uri, emptyList()))
                         }
                     }
+                    // Cloud storage, like OneDrive / Google Drive in the PC's navigation pane
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    if (!narrow) NavHeader("Cloud storage", Icons.Default.Cloud)
+                    cloudProviders.filter { it.installed }.forEach { p ->
+                        val locs = cloudLocations.filter { it.providerPackage == p.packageName }
+                        NavItem(Icons.Default.Cloud, Color(p.brandColor), p.name, narrow,
+                            locs.size == 1 && place.rootUri == locs.first().uri) { openCloud(p) }
+                        if (locs.size > 1) locs.forEach { loc ->
+                            NavItem(Icons.Default.Folder, FolderYellow, loc.label.substringAfter(" / "), narrow, place.rootUri == loc.uri, indent = true) {
+                                go(ExplorerPlace(loc.uri, emptyList()))
+                            }
+                        }
+                    }
+                    NavItem(Icons.Default.Add, MaterialTheme.colorScheme.onSurfaceVariant, "Add cloud folder…", narrow, false) {
+                        onRequestFolderGrant(null)
+                    }
                 }
                 VerticalDivider()
 
@@ -486,6 +520,14 @@ fun ExplorerWindow(
                         ThisPcView(
                             pendingGrant = pendingGrant,
                             grantedTrees = grantedTrees,
+                            pendingCloud = pendingCloud,
+                            cloudProviders = cloudProviders,
+                            cloudLocations = cloudLocations,
+                            onOpenCloud = { openCloud(it) },
+                            onConnectCloud = { onRequestFolderGrant(null) },
+                            onOpenCloudApp = { p ->
+                                if (!CloudProviders.openApp(context, p.packageName)) onStatusMessage("Couldn't open ${p.name}.")
+                            },
                             onOpenKnown = { openKnown(it) },
                             onGrant = { f ->
                                 onRequestFolderGrant(DocumentsContract.buildDocumentUri(ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY, f.docId))
@@ -790,6 +832,12 @@ private fun HeaderCell(text: String, active: Boolean, asc: Boolean, modifier: Mo
 private fun ThisPcView(
     pendingGrant: KnownFolder?,
     grantedTrees: List<String>,
+    pendingCloud: CloudProvider?,
+    cloudProviders: List<CloudProvider>,
+    cloudLocations: List<StorageLocation>,
+    onOpenCloud: (CloudProvider) -> Unit,
+    onConnectCloud: () -> Unit,
+    onOpenCloudApp: (CloudProvider) -> Unit,
     onOpenKnown: (KnownFolder) -> Unit,
     onGrant: (KnownFolder) -> Unit,
     onOpenDrive: (DriveCapacity) -> Unit,
@@ -809,6 +857,25 @@ private fun ThisPcView(
                         style = MaterialTheme.typography.bodySmall
                     )
                     TextButton(onClick = { onGrant(f) }) { Text("Allow…") }
+                }
+            }
+        }
+        pendingCloud?.let { p ->
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Connect ${p.name}", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Make sure you're signed in to the ${p.name} app. Tap Connect, open the menu (☰) in the picker, choose ${p.name}, " +
+                            "open the folder you want (or the top folder) and tap \"Use this folder\". It then opens here like a drive: " +
+                            "browse, copy, paste, rename and delete. FoldDesk never sees your password. " +
+                            "If ${p.name} doesn't allow choosing a folder, open the app instead.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row {
+                        TextButton(onClick = onConnectCloud) { Text("Connect…") }
+                        TextButton(onClick = { onOpenCloudApp(p) }) { Text("Open ${p.name} app") }
+                    }
                 }
             }
         }
@@ -841,6 +908,49 @@ private fun ThisPcView(
         }
         Spacer(Modifier.height(8.dp))
         DevicesAndDrivesSection(onOpenDrive = onOpenDrive, refreshKey = refreshKey)
+        Spacer(Modifier.height(10.dp))
+        Text("Cloud storage", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
+        cloudProviders.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                row.forEach { p ->
+                    val n = cloudLocations.count { it.providerPackage == p.packageName }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                            .semantics { contentDescription = "Cloud ${p.name}" }
+                            .clickable { onOpenCloud(p) }
+                            .padding(10.dp)
+                    ) {
+                        Icon(
+                            if (p.installed) Icons.Default.Cloud else Icons.Default.CloudOff, contentDescription = null,
+                            tint = if (p.installed) Color(p.brandColor) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(p.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                when {
+                                    n == 1 -> "Connected"
+                                    n > 1 -> "$n folders connected"
+                                    p.installed -> "Tap to connect"
+                                    else -> "Not installed · Get app"
+                                },
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                            )
+                        }
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        Text(
+            "Cloud folders open through each app's own sign-in. Copy and paste work between cloud, phone and USB drives.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

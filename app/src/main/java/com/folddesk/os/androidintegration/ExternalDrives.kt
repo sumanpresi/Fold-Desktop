@@ -20,7 +20,15 @@ data class ExternalDrive(
 }
 
 /** A storage location the user has granted FoldDesk (a SAF tree), shown in the File Manager's location menu. */
-data class StorageLocation(val uri: String, val label: String, val isExternalDrive: Boolean)
+data class StorageLocation(
+    val uri: String,
+    val label: String,
+    val isExternalDrive: Boolean,
+    /** Granted from a cloud app's document provider (Google Drive, OneDrive, Dropbox...). */
+    val isCloud: Boolean = false,
+    /** Package of the app that provides this location (cloud locations only). */
+    val providerPackage: String? = null
+)
 
 /**
  * Finds attached removable drives and the folders FoldDesk may open on them.
@@ -69,12 +77,20 @@ class ExternalDrives(private val context: Context) {
                     drive != null -> drive.label
                     volId == "primary" -> "Phone storage"
                     p.uri.authority == "com.android.externalstorage.documents" -> "Drive $volId"
-                    else -> p.uri.authority ?: "Location"
+                    else -> com.folddesk.os.files.CloudProviders.labelForAuthority(context, p.uri.authority) ?: p.uri.authority ?: "Location"
                 }
+                val cloudPkg = com.folddesk.os.files.CloudProviders.cloudPackageForAuthority(context, p.uri.authority)
+                // Cloud apps use opaque ids, so show the folder's real name instead of the id.
+                val cloudFolder = if (cloudPkg != null) runCatching {
+                    androidx.documentfile.provider.DocumentFile.fromTreeUri(context, p.uri)?.name
+                }.getOrNull() else null
+                val shownFolder = if (cloudPkg != null) cloudFolder.orEmpty() else folder
                 StorageLocation(
                     uri = p.uri.toString(),
-                    label = if (folder.isBlank()) base else "$base / $folder",
-                    isExternalDrive = drive != null
+                    label = if (shownFolder.isBlank() || shownFolder == base) base else "$base / $shownFolder",
+                    isExternalDrive = drive != null,
+                    isCloud = cloudPkg != null,
+                    providerPackage = cloudPkg
                 )
             }
             .distinctBy { it.uri }
