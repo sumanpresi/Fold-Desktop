@@ -138,11 +138,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBluePetals() {
     // angle (0 = up), length, width, tip colour, base colour
     data class P(val angle: Float, val len: Float, val wid: Float, val tip: Color, val base: Color, val dy: Float = 0f)
     val petals = listOf(
-        P(-68f, 0.40f, 0.26f, Color(0xFF3F7BF0), Color(0xFF1C47C9)),
-        P(68f, 0.40f, 0.26f, Color(0xFF1B9BE0), Color(0xFF1560C8)),
-        P(0f, 0.42f, 0.22f, Color(0xFF6FB2FF), Color(0xFF2D6BE8)),
-        P(-18f, 0.28f, 0.17f, Color(0xFF39B6F2), Color(0xFF1E74D8)),
-        P(180f, 0.30f, 0.36f, Color(0xFF2A63E6), Color(0xFF7DB4FF), dy = -0.02f)
+        P(-66f, 0.31f, 0.18f, Color(0xFF3F7BF0), Color(0xFF1C47C9)),
+        P(66f, 0.31f, 0.18f, Color(0xFF1B9BE0), Color(0xFF1560C8)),
+        P(0f, 0.34f, 0.15f, Color(0xFF6FB2FF), Color(0xFF2D6BE8)),
+        P(-16f, 0.22f, 0.11f, Color(0xFF39B6F2), Color(0xFF1E74D8)),
+        P(180f, 0.22f, 0.25f, Color(0xFF2A63E6), Color(0xFF7DB4FF), dy = -0.03f)
     )
     // Soft glow behind the flower.
     drawCircle(

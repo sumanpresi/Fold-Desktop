@@ -232,7 +232,11 @@ fun DesktopTaskbar(
 
     Surface(
         tonalElevation = 8.dp,
-        color = if (pinDropHover) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = if (com.folddesk.os.ui.theme.LocalShellStyle.current == "win11light") 0.88f else 0.97f),
+        color = if (pinDropHover) MaterialTheme.colorScheme.primaryContainer else when (com.folddesk.os.ui.theme.LocalShellStyle.current) {
+            "win11light" -> MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+            "windows11" -> androidx.compose.ui.graphics.Color(0xFF1B2030).copy(alpha = 0.94f)
+            else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+        },
         border = if (pinDropHover) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
@@ -338,7 +342,13 @@ fun DesktopTaskbar(
             if ((pinnedApps.isNotEmpty() || unpinnedRunning.isNotEmpty()) && !pinDropHover) {
                 val slot = if (isTouchMode) 44.dp else 38.dp
                 val gap = if (compact) 2.dp else 4.dp
-                val maxRowWidth = (availableWidthDp * (if (windows.isEmpty()) 0.62f else 0.45f)).dp
+                val maxRowWidth = (availableWidthDp * when {
+                    // Weather + Search pill + clock also need room in the Windows 11 look.
+                    win11Look && compact -> if (windows.isEmpty()) 0.30f else 0.22f
+                    win11Look -> if (windows.isEmpty()) 0.44f else 0.32f
+                    windows.isEmpty() -> 0.62f
+                    else -> 0.45f
+                }).dp
                 val allApps = pinnedApps + unpinnedRunning
                 val fitCount = ((maxRowWidth.value + gap.value) / (slot.value + gap.value)).toInt().coerceAtLeast(1)
                 val visibleCount = if (allApps.size <= fitCount) allApps.size else (fitCount - 1).coerceAtLeast(1)
