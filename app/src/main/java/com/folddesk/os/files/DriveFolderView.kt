@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import com.folddesk.os.gdrive.DriveAuthException
 import com.folddesk.os.gdrive.DriveFile
 import com.folddesk.os.gdrive.DriveQuota
-import com.folddesk.os.gdrive.GoogleDriveClient
 import kotlinx.coroutines.launch
 
 /** Explorer place for a Google account: rootUri "gdrive:<email>", segments "folderId|Folder name". */
@@ -63,17 +62,18 @@ object DrivePlaces {
     fun idOf(segment: String) = segment.substringBefore('|')
 }
 
-/** Contents of one Google Drive folder, listed straight from Google (no Drive app needed). */
+/** Contents of one cloud folder (Google Drive or OneDrive), listed straight from the service (no app needed). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DriveFolderView(
     email: String,
     segments: List<String>,
-    client: GoogleDriveClient,
+    client: CloudDriveApi,
     onOpenFolder: (DriveFile) -> Unit,
     onOpenFile: (Uri, String, String) -> Unit,
     onReconnect: () -> Unit,
-    onStatusMessage: (String) -> Unit
+    onStatusMessage: (String) -> Unit,
+    largeIcons: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -98,7 +98,7 @@ fun DriveFolderView(
         } catch (e: DriveAuthException) {
             needsSignIn = true; items = emptyList()
         } catch (e: Exception) {
-            error = e.message ?: "Couldn't reach Google Drive."; items = emptyList()
+            error = e.message ?: "Couldn't reach ${client.serviceName}."; items = emptyList()
         }
     }
     LaunchedEffect(email) { quota = client.quota(email) }
@@ -108,7 +108,7 @@ fun DriveFolderView(
             f.isFolder -> onOpenFolder(f)
             f.isGoogleDoc -> f.webViewLink?.let {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            } ?: onStatusMessage("This Google file has no link to open.")
+            } ?: onStatusMessage("This file has no link to open.")
             else -> scope.launch {
                 busy = "Downloading ${f.name}…"
                 runCatching { client.download(email, f) }
@@ -121,8 +121,27 @@ fun DriveFolderView(
 
     fun act(label: String, block: suspend () -> Unit) = scope.launch {
         busy = label
-        runCatching { block() }.onSuccess { reload++ }.onFailure { onStatusMessage("Google Drive: ${it.message}") }
+        runCatching { block() }.onSuccess { reload++ }.onFailure { onStatusMessage("${client.serviceName}: ${it.message}") }
         busy = null
+    }
+
+    @Composable
+    fun ItemMenu(f: DriveFile) {
+        DropdownMenu(expanded = menuFor == f, onDismissRequest = { menuFor = null }) {
+            DropdownMenuItem(text = { Text("Open") }, onClick = { menuFor = null; open(f) })
+            f.webViewLink?.let { link ->
+                DropdownMenuItem(text = { Text("Open in browser") }, onClick = {
+                    menuFor = null
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                })
+            }
+            DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renameTarget = f; renameText = f.name })
+            DropdownMenuItem(text = { Text("Move to ${client.trashName}") }, onClick = {
+                menuFor = null
+                act("Moving ${f.name} to Trash…") { client.trash(email, f.id) }
+                onStatusMessage("Moved ${f.name} to ${client.trashName} (you can restore it from the website for a while).")
+            })
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -144,7 +163,7 @@ fun DriveFolderView(
             }
             OutlinedTextField(
                 value = search, onValueChange = { search = it }, singleLine = true,
-                placeholder = { Text("Search Drive", style = MaterialTheme.typography.bodySmall) },
+                placeholder = { Text("Search ${client.serviceName}", style = MaterialTheme.typography.bodySmall) },
                 leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(16.dp)) },
                 textStyle = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.width(200.dp).height(48.dp)
@@ -159,22 +178,43 @@ fun DriveFolderView(
 
         when {
             needsSignIn -> Message(
-                "Sign in to Google Drive again",
-                "Google needs you to confirm access for $email.",
+                "Sign in to ${client.serviceName} again",
+                "${client.serviceName} needs you to confirm access for $email.",
                 "Sign in…", onReconnect
             )
             error != null -> Message(
-                "Couldn't open Google Drive", error!!,
+                "Couldn't open ${client.serviceName}", error!!,
                 "Try again", { reload++ }
             )
             items == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items!!.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(if (search.isBlank()) "This folder is empty." else "Nothing matches \"$search\".", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            largeIcons -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(112.dp),
+                modifier = Modifier.fillMaxSize().padding(6.dp)
+            ) {
+                items(items!!.size, key = { items!![it].id }) { idx ->
+                    val f = items!![idx]
+                    val asItem = SafFileItem(Uri.EMPTY, f.name, f.isFolder, f.mimeType, f.sizeBytes, f.modifiedMillis)
+                    Box {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(4.dp)
+                                .combinedClickable(onClick = { open(f) }, onLongClick = { menuFor = f })
+                                .padding(6.dp)
+                        ) {
+                            FileGlyph(asItem, 64.dp)
+                            Spacer(Modifier.height(4.dp))
+                            Text(f.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                        }
+                        ItemMenu(f)
+                    }
+                }
+            }
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(items!!, key = { it.id }) { f ->
                     val asItem = SafFileItem(Uri.EMPTY, f.name, f.isFolder, f.mimeType, f.sizeBytes, f.modifiedMillis)
-                    val (icon, tint) = iconFor(asItem)
                     Box {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -182,7 +222,7 @@ fun DriveFolderView(
                                 .combinedClickable(onClick = { open(f) }, onLongClick = { menuFor = f })
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+                            FileGlyph(asItem, 22.dp)
                             Spacer(Modifier.width(10.dp))
                             Text(f.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Text(ExplorerPolicy.formatDate(f.modifiedMillis), style = MaterialTheme.typography.bodySmall,
@@ -193,21 +233,7 @@ fun DriveFolderView(
                                 textAlign = TextAlign.End, modifier = Modifier.width(80.dp)
                             )
                         }
-                        DropdownMenu(expanded = menuFor == f, onDismissRequest = { menuFor = null }) {
-                            DropdownMenuItem(text = { Text("Open") }, onClick = { menuFor = null; open(f) })
-                            f.webViewLink?.let { link ->
-                                DropdownMenuItem(text = { Text("Open in browser") }, onClick = {
-                                    menuFor = null
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                })
-                            }
-                            DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renameTarget = f; renameText = f.name })
-                            DropdownMenuItem(text = { Text("Move to Drive's Trash") }, onClick = {
-                                menuFor = null
-                                act("Moving ${f.name} to Trash…") { client.trash(email, f.id) }
-                                onStatusMessage("Moved ${f.name} to Google Drive's Trash (restorable for 30 days at drive.google.com).")
-                            })
-                        }
+                        ItemMenu(f)
                     }
                 }
             }

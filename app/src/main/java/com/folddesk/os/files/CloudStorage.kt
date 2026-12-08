@@ -48,6 +48,12 @@ object CloudProviders {
 
     private val knownByPkg = known.associateBy { it.pkg }
 
+    /**
+     * Cloud apps whose picker lets other apps open a whole folder ("Use this folder"). Google Drive and OneDrive
+     * don't, so they are signed in directly instead.
+     */
+    val folderSharingPackages = setOf("com.dropbox.android", "com.box.android", "mega.privacy.android.app", "com.pcloud.pcloud")
+
     fun isCloudPackage(pkg: String?, ownPackage: String): Boolean =
         pkg != null && pkg != ownPackage && pkg !in localPackages
 

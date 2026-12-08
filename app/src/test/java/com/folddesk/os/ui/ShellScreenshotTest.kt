@@ -49,6 +49,10 @@ class ShellScreenshotTest {
     @Test
     fun startButtonOpensStartMenu() {
         settle()
+        // The shell style is saved between tests; these check the default FoldDesk look.
+        androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+            .let { vm -> compose.runOnUiThread { vm.setShellStyle("folddesk") } }
+        settle()
         save("01_desktop")
         compose.onNodeWithContentDescription("Start Menu").performClick()
         settle()
@@ -62,6 +66,10 @@ class ShellScreenshotTest {
 
     @Test
     fun topBarThemeButtonSwitchesTheme() {
+        settle()
+        // The shell style is saved between tests; these check the default FoldDesk look.
+        androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+            .let { vm -> compose.runOnUiThread { vm.setShellStyle("folddesk") } }
         settle()
         compose.onNodeWithContentDescription("Light mode").performClick()
         settle()
@@ -123,7 +131,41 @@ class ShellScreenshotTest {
         compose.onNodeWithContentDescription("New").assertExists()
         compose.onNodeWithContentDescription("Sort").assertExists()
         compose.onNodeWithContentDescription("More").assertExists()
-        compose.onNodeWithContentDescription("Cloud Google Drive").performScrollTo().assertExists()
+        compose.onNodeWithContentDescription("Drive Add cloud account").performScrollTo().assertExists()
+        // Add cloud account: only real cloud services, no duplicate Google Drive entries.
+        compose.onNodeWithContentDescription("Drive Add cloud account").performClick()
+        settle()
+        save("16_add_cloud_account")
+        compose.onNodeWithContentDescription("Add OneDrive").assertExists()
+        compose.onNodeWithContentDescription("Add Google Drive").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        settle()
+        // Details view switch now changes This PC too.
+        compose.onNodeWithContentDescription("Details view").performClick()
+        settle()
+        save("17_this_pc_details")
+    }
+
+    @Test
+    fun windows11StartMenuAndWidgets() {
+        settle()
+        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+        compose.runOnUiThread {
+            vm.setShellStyle("windows11")
+            vm.windows.value.forEach { vm.closeWindow(it.id) }
+        }
+        settle()
+        compose.onNodeWithContentDescription("Start Menu").performClick()
+        settle()
+        save("18_win11_start_menu")
+        compose.onNodeWithText("Pinned").assertExists()
+        compose.onNodeWithContentDescription("Power").assertExists()
+        compose.onNodeWithContentDescription("Start Menu").performClick()
+        settle()
+        compose.onNodeWithContentDescription("Set weather city", substring = true).performClick()
+        settle()
+        save("19_win11_widgets")
+        compose.onNodeWithText("Widgets").assertExists()
     }
 
     @Test

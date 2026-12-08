@@ -118,6 +118,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import com.folddesk.os.androidintegration.StorageLocation
@@ -245,7 +247,11 @@ fun ExplorerWindow(
     driveAccounts: List<String> = emptyList(),
     driveClient: com.folddesk.os.gdrive.GoogleDriveClient? = null,
     onConnectGoogleDrive: () -> Unit = {},
-    onDisconnectGoogleDrive: (String) -> Unit = {}
+    onDisconnectGoogleDrive: (String) -> Unit = {},
+    /** Microsoft accounts connected directly (Microsoft sign-in inside FoldDesk). */
+    oneDriveAccounts: List<String> = emptyList(),
+    oneDriveClient: CloudDriveApi? = null,
+    onDisconnectOneDrive: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -281,7 +287,8 @@ fun ExplorerWindow(
     val isPhone = place.rootUri == ExplorerPolicy.PHONE
     val isRecycle = place.rootUri == ExplorerPolicy.RECYCLE
     val driveEmail = DrivePlaces.emailOf(place.rootUri)
-    val isVirtual = place.rootUri.startsWith("folddesk:") || driveEmail != null
+    val oneDriveAccount = OneDrivePlaces.accountOf(place.rootUri)
+    val isVirtual = place.rootUri.startsWith("folddesk:") || driveEmail != null || oneDriveAccount != null
     val recycleBin = remember { RecycleBin(context.applicationContext) }
     val rootDoc = remember(place.rootUri) { if (isVirtual) null else runCatching { DocumentFile.fromTreeUri(context, Uri.parse(place.rootUri)) }.getOrNull() }
     val isPicturesRoot = ExplorerPolicy.grantedTreeFor("primary:Pictures", listOf(place.rootUri)) != null ||
@@ -338,6 +345,11 @@ fun ExplorerWindow(
     var menuFor by remember { mutableStateOf<String?>(null) }
     var popupChooserFor by remember { mutableStateOf<SafFileItem?>(null) }
     var largeIcons by remember { mutableStateOf(false) }
+    // This PC, Phone storage and cloud drives have their own view (Windows shows This PC as tiles by default).
+    var pcTiles by remember { mutableStateOf(true) }
+    var showAddCloud by remember { mutableStateOf(false) }
+    var showOneDriveSetup by remember { mutableStateOf(false) }
+    var oneDriveIdInput by remember { mutableStateOf("") }
     var showDetailsPane by remember { mutableStateOf(false) }
     var tickMode by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -380,6 +392,15 @@ fun ExplorerWindow(
         awaitingGrant = folder
         onStatusMessage("Android asks once: tap \"Use this folder\", then Allow, to open ${folder.label} in File Explorer.")
         onRequestFolderGrant(DocumentsContract.buildDocumentUri(ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY, folder.docId))
+    }
+
+    fun connectOneDrive() {
+        if (com.folddesk.os.onedrive.OneDriveAuth.clientId(context) == null) {
+            oneDriveIdInput = ""; showOneDriveSetup = true; return
+        }
+        if (com.folddesk.os.onedrive.OneDriveAuth.begin(context))
+            onStatusMessage("Sign in with Microsoft in the browser. You'll come back here when it's done.")
+        else onStatusMessage("Couldn't open the browser for the Microsoft sign-in.")
     }
 
     fun toggle(key: String) { selected = if (key in selected) selected - key else selected + key }
@@ -555,6 +576,13 @@ fun ExplorerWindow(
                             CrumbSep()
                             Crumb(DrivePlaces.nameOf(seg)) { go(place.copy(segments = place.segments.take(i + 1))) }
                         }
+                    } else if (oneDriveAccount != null) {
+                        CrumbSep()
+                        Crumb("OneDrive ($oneDriveAccount)") { go(place.copy(segments = emptyList())) }
+                        place.segments.forEachIndexed { i, seg ->
+                            CrumbSep()
+                            Crumb(DrivePlaces.nameOf(seg)) { go(place.copy(segments = place.segments.take(i + 1))) }
+                        }
                     } else if (isPhone || isRecycle) {
                         CrumbSep()
                         Crumb(if (isPhone) "Phone storage" else "Recycle bin") {}
@@ -627,82 +655,86 @@ fun ExplorerWindow(
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     // Expandable tree like the PC: ▸ This PC ▸ Phone storage ▸ folders, then drives
                     NavItem(Icons.Default.Laptop, MaterialTheme.colorScheme.primary, "This PC", narrow, isThisPc, chevron = if (narrow) null else thisPcOpen,
-                        onChevron = { thisPcOpen = !thisPcOpen }) {
+                        onChevron = { thisPcOpen = !thisPcOpen }, glyph = { com.folddesk.os.ui.theme.Win11ThisPcIcon(22.dp) }) {
                         go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
                     }
                     if (thisPcOpen) {
                         NavItem(
                             Icons.Default.PhoneAndroid, Color(0xFF4FC3F7), "Phone storage", narrow,
                             isPhone, indent = true, chevron = if (narrow) null else phoneOpen, onChevron = { phoneOpen = !phoneOpen },
-                            sub = phoneDrive?.takeIf { it.totalBytes > 0 }?.let { "${formatGb(it.totalBytes - it.freeBytes)} / ${formatGb(it.totalBytes)}" }
+                            sub = phoneDrive?.takeIf { it.totalBytes > 0 }?.let { "${formatGb(it.freeBytes)} free of ${formatGb(it.totalBytes)}" },
+                            glyph = { com.folddesk.os.ui.theme.Win11DriveIcon(22.dp, system = true) }
                         ) { go(ExplorerPlace(ExplorerPolicy.PHONE, emptyList())) }
                         if (phoneOpen && !narrow) phoneFolderUris.forEach { uri ->
-                            NavItem(Icons.Default.Folder, FolderYellow, phoneFolderLabel(uri), narrow, place.rootUri == uri, indent = true, extraIndent = true) {
+                            NavItem(Icons.Default.Folder, FolderYellow, phoneFolderLabel(uri), narrow, place.rootUri == uri, indent = true, extraIndent = true,
+                                glyph = { com.folddesk.os.ui.theme.Win11FolderIcon(20.dp) }) {
                                 go(ExplorerPlace(uri, emptyList()))
                             }
                         }
                         storageLocations.filter { it.isExternalDrive }.forEach { loc ->
-                            NavItem(Icons.Default.Usb, Color(0xFF90A4AE), loc.label, narrow, place.rootUri == loc.uri, indent = true) {
+                            NavItem(Icons.Default.Usb, Color(0xFF90A4AE), loc.label, narrow, place.rootUri == loc.uri, indent = true,
+                                glyph = { com.folddesk.os.ui.theme.Win11DriveIcon(22.dp, removable = true) }) {
                                 go(ExplorerPlace(loc.uri, emptyList()))
                             }
                         }
                     }
-                    // Cloud storage, like OneDrive / Google Drive in the PC's navigation pane
+                    // Cloud storage: one entry per signed-in account, like "OneDrive - Personal" on the PC.
+                    // Long-press an entry to sign out / disconnect it. Everything else is under "Add cloud account…".
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     if (!narrow) NavHeader("Cloud storage", Icons.Default.Cloud)
-                    // Google Drive signed in directly (each account separately; long-press: Disconnect)
-                    if (driveClient != null) {
-                        NavItem(Icons.Default.Cloud, Color(0xFF34A853), "Google Drive", narrow, false) {
-                            driveAccounts.firstOrNull()?.let { go(ExplorerPlace(DrivePlaces.rootFor(it), emptyList())) } ?: onConnectGoogleDrive()
-                        }
-                        driveAccounts.forEach { email ->
-                            LocationNavItem(
-                                icon = Icons.Default.Cloud, tint = Color(0xFF4285F4),
-                                label = email, iconOnly = narrow,
-                                selected = driveEmail == email,
-                                onOpen = { go(ExplorerPlace(DrivePlaces.rootFor(email), emptyList())) },
-                                onDisconnect = {
-                                    if (driveEmail == email) go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
-                                    onDisconnectGoogleDrive(email)
-                                },
-                                disconnectLabel = "Disconnect (sign out of File Explorer)"
-                            )
-                        }
-                        if (!narrow) NavItem(Icons.Default.Add, MaterialTheme.colorScheme.onSurfaceVariant,
-                            if (driveAccounts.isEmpty()) "Sign in to Google Drive…" else "Add another Google account", narrow, false, indent = true) {
-                            onConnectGoogleDrive()
-                        }
+                    driveAccounts.forEach { email ->
+                        LocationNavItem(
+                            icon = Icons.Default.Cloud, tint = GoogleGreen,
+                            label = "Google Drive", sub = email, iconOnly = narrow, startPad = 4.dp,
+                            selected = driveEmail == email,
+                            glyph = { com.folddesk.os.ui.theme.Win11CloudIcon(22.dp, GoogleGreen) },
+                            onOpen = { go(ExplorerPlace(DrivePlaces.rootFor(email), emptyList())) },
+                            onDisconnect = {
+                                if (driveEmail == email) go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
+                                onDisconnectGoogleDrive(email)
+                            },
+                            disconnectLabel = "Remove (sign out of File Explorer)"
+                        )
                     }
-                    cloudProviders.filter { it.installed }.forEach { p ->
-                        val locs = cloudLocations.filter { it.providerPackage == p.packageName }
-                        NavItem(Icons.Default.Cloud, Color(p.brandColor), p.name, narrow, false) { openCloud(p) }
-                        // Each connected account/folder separately (two Google accounts = two entries). Long-press: Disconnect.
-                        locs.forEach { loc ->
-                            LocationNavItem(
-                                icon = Icons.Default.Folder, tint = FolderYellow,
-                                label = loc.label.substringAfter(" / ", loc.label), iconOnly = narrow,
-                                selected = place.rootUri == loc.uri,
-                                onOpen = { go(ExplorerPlace(loc.uri, emptyList())) },
-                                onDisconnect = {
-                                    if (place.rootUri == loc.uri) go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
-                                    onReleaseLocation(loc.uri)
-                                    onStatusMessage("Disconnected ${loc.label}. To sign out of the account itself, use the ${p.name} app.")
-                                },
-                                disconnectLabel = "Disconnect (sign out of File Explorer)"
-                            )
-                        }
-                        if (!narrow) NavItem(Icons.Default.Add, MaterialTheme.colorScheme.onSurfaceVariant,
-                            if (locs.isEmpty()) "Connect…" else "Add another account or folder", narrow, false, indent = true) {
-                            pendingCloud = p
-                            go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
-                            pendingCloud = p
-                        }
+                    oneDriveAccounts.forEach { email ->
+                        LocationNavItem(
+                            icon = Icons.Default.Cloud, tint = OneDriveBlue,
+                            label = "OneDrive", sub = email, iconOnly = narrow, startPad = 4.dp,
+                            selected = oneDriveAccount == email,
+                            glyph = { com.folddesk.os.ui.theme.Win11CloudIcon(22.dp, OneDriveBlue) },
+                            onOpen = { go(ExplorerPlace(OneDrivePlaces.rootFor(email), emptyList())) },
+                            onDisconnect = {
+                                if (oneDriveAccount == email) go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
+                                onDisconnectOneDrive(email)
+                            },
+                            disconnectLabel = "Remove (sign out of File Explorer)"
+                        )
                     }
-                    NavItem(Icons.Default.Add, MaterialTheme.colorScheme.onSurfaceVariant, "Add cloud folder…", narrow, false) {
-                        onRequestFolderGrant(null)
+                    // Folders shared by other cloud apps through Android's picker (Dropbox, Box, MEGA ...).
+                    cloudLocations.forEach { loc ->
+                        val provider = cloudProviders.firstOrNull { it.packageName == loc.providerPackage }
+                        LocationNavItem(
+                            icon = Icons.Default.Cloud, tint = provider?.let { Color(it.brandColor) } ?: OneDriveBlue,
+                            label = provider?.name ?: loc.label.substringBefore(" / "),
+                            sub = loc.label.substringAfter(" / ", "").ifBlank { null },
+                            iconOnly = narrow, startPad = 4.dp,
+                            selected = place.rootUri == loc.uri,
+                            glyph = { com.folddesk.os.ui.theme.Win11CloudIcon(22.dp, provider?.let { Color(it.brandColor) } ?: OneDriveBlue) },
+                            onOpen = { go(ExplorerPlace(loc.uri, emptyList())) },
+                            onDisconnect = {
+                                if (place.rootUri == loc.uri) go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
+                                onReleaseLocation(loc.uri)
+                                onStatusMessage("Removed ${loc.label} from File Explorer.")
+                            },
+                            disconnectLabel = "Remove from File Explorer"
+                        )
+                    }
+                    NavItem(Icons.Default.Add, MaterialTheme.colorScheme.onSurfaceVariant, "Add cloud account…", narrow, false) {
+                        showAddCloud = true
                     }
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                    NavItem(Icons.Default.Delete, MaterialTheme.colorScheme.onSurfaceVariant, "Recycle bin", narrow, isRecycle) {
+                    NavItem(Icons.Default.Delete, MaterialTheme.colorScheme.onSurfaceVariant, "Recycle bin", narrow, isRecycle,
+                        glyph = { com.folddesk.os.ui.theme.Win11RecycleBinIcon(22.dp) }) {
                         go(ExplorerPlace(ExplorerPolicy.RECYCLE, emptyList()))
                     }
                 }
@@ -712,12 +744,20 @@ fun ExplorerWindow(
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     if (isThisPc) {
                         ThisPcView(
+                            tiles = pcTiles,
                             pendingGrant = pendingGrant,
                             grantedTrees = grantedTrees,
                             pendingCloud = pendingCloud,
-                            cloudProviders = cloudProviders,
+                            driveAccounts = driveAccounts,
+                            driveClient = driveClient,
+                            oneDriveAccounts = oneDriveAccounts,
+                            oneDriveClient = oneDriveClient,
                             cloudLocations = cloudLocations,
-                            onOpenCloud = { openCloud(it) },
+                            cloudProviders = cloudProviders,
+                            onOpenGoogle = { go(ExplorerPlace(DrivePlaces.rootFor(it), emptyList())) },
+                            onOpenOneDrive = { go(ExplorerPlace(OneDrivePlaces.rootFor(it), emptyList())) },
+                            onOpenLocation = { go(ExplorerPlace(it, emptyList())) },
+                            onAddCloud = { showAddCloud = true },
                             onConnectCloud = { onRequestFolderGrant(null) },
                             onOpenCloudApp = { p ->
                                 if (!CloudProviders.openApp(context, p.packageName)) onStatusMessage("Couldn't open ${p.name}.")
@@ -737,18 +777,26 @@ fun ExplorerWindow(
                         )
                     } else if (isPhone) {
                         PhoneStorageView(
+                            tiles = pcTiles,
                             phoneDrive = phoneDrive,
-                            locations = grantedTrees.filter { uri ->
-                                runCatching { Uri.parse(uri).authority == ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY &&
-                                    DocumentsContract.getTreeDocumentId(Uri.parse(uri)).startsWith("primary:") }.getOrDefault(false)
-                            },
-                            labelOf = { uri ->
-                                ExplorerPolicy.knownFolders.firstOrNull { ExplorerPolicy.grantedTreeFor(it.docId, listOf(uri)) != null }?.label
-                                    ?: runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(uri)).substringAfter(':').ifBlank { "Phone storage" } }.getOrDefault("Folder")
-                            },
+                            locations = phoneFolderUris,
+                            labelOf = { uri -> phoneFolderLabel(uri) },
                             onOpen = { go(ExplorerPlace(it, emptyList())) },
+                            onOpenKnown = { openKnown(it) },
+                            grantedTrees = grantedTrees,
                             onAdd = { onRequestFolderGrant(DocumentsContract.buildDocumentUri(ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY, ExplorerPolicy.PRIMARY_ROOT_DOC_ID)) },
                             onDisconnect = { onReleaseLocation(it) }
+                        )
+                    } else if (oneDriveAccount != null && oneDriveClient != null) {
+                        DriveFolderView(
+                            email = oneDriveAccount,
+                            segments = place.segments,
+                            client = oneDriveClient,
+                            onOpenFolder = { f -> go(place.copy(segments = place.segments + DrivePlaces.segment(f))) },
+                            onOpenFile = onOpenFile,
+                            onReconnect = { connectOneDrive() },
+                            onStatusMessage = onStatusMessage,
+                            largeIcons = pcTiles
                         )
                     } else if (driveEmail != null && driveClient != null) {
                         DriveFolderView(
@@ -758,7 +806,8 @@ fun ExplorerWindow(
                             onOpenFolder = { f -> go(place.copy(segments = place.segments + DrivePlaces.segment(f))) },
                             onOpenFile = onOpenFile,
                             onReconnect = onConnectGoogleDrive,
-                            onStatusMessage = onStatusMessage
+                            onStatusMessage = onStatusMessage,
+                            largeIcons = pcTiles
                         )
                     } else if (isRecycle) {
                         RecycleBinView(
@@ -769,7 +818,8 @@ fun ExplorerWindow(
                                     ?: runCatching { DocumentFile.fromTreeUri(context, Uri.parse(uri))?.name }.getOrNull() ?: "Folder"
                             },
                             onStatusMessage = onStatusMessage,
-                            onOpenPhoneTrash = onOpenPhoneTrash
+                            onOpenPhoneTrash = onOpenPhoneTrash,
+                            largeIcons = pcTiles
                         )
                     } else if (currentDoc == null) {
                         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -962,21 +1012,111 @@ fun ExplorerWindow(
                 } else {
                     Text(
                         modifier = Modifier.weight(1f),
-                        text = if (driveEmail != null) "Google Drive" else if (isThisPc) "This PC" else if (isPhone) "Phone storage" else if (isRecycle) "Recycle bin" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
+                        text = if (driveEmail != null) "Google Drive" else if (oneDriveAccount != null) "OneDrive" else if (isThisPc) "This PC" else if (isPhone) "Phone storage" else if (isRecycle) "Recycle bin" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
                             (if (selected.isNotEmpty()) "    ${selected.size} selected" else "") +
                             (clipboard?.let { "    ${it.first.size} on clipboard (${if (it.second) "cut" else "copy"})" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     // View switch, bottom right like Windows: Details / Large icons
-                    ViewSwitchButton(Icons.AutoMirrored.Filled.ViewList, "Details view", !largeIcons) { largeIcons = false }
-                    ViewSwitchButton(Icons.Default.GridView, "Large icons view", largeIcons) { largeIcons = true }
+                    // Bottom right like Windows: Details / Large icons. This PC, Phone storage and cloud drives
+                    // switch between tiles and a details list; folders between rows and big icons.
+                    val tilesNow = if (isVirtual) pcTiles else largeIcons
+                    ViewSwitchButton(Icons.AutoMirrored.Filled.ViewList, "Details view", !tilesNow) { if (isVirtual) pcTiles = false else largeIcons = false }
+                    ViewSwitchButton(Icons.Default.GridView, "Large icons view", tilesNow) { if (isVirtual) pcTiles = true else largeIcons = true }
                 }
             }
         }
     }
 
     // ── Dialogs
+    if (showAddCloud) {
+        // Only real cloud services: Google Drive and OneDrive sign in directly (their apps can't share folders),
+        // other cloud apps share a folder through Android's picker.
+        val folderApps = cloudProviders.filter { it.installed && it.packageName in CloudProviders.folderSharingPackages }
+        AlertDialog(
+            onDismissRequest = { showAddCloud = false },
+            title = { Text("Add cloud account") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    @Composable
+                    fun Choice(name: String, sub: String, color: Color, onClick: () -> Unit) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .semantics { contentDescription = "Add $name" }
+                                .clickable { showAddCloud = false; onClick() }
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                        ) {
+                            com.folddesk.os.ui.theme.Win11CloudIcon(34.dp, color)
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(name, style = MaterialTheme.typography.bodyLarge)
+                                Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    Choice("Google Drive", "Sign in with a Google account on this phone", GoogleGreen) { onConnectGoogleDrive() }
+                    Choice("OneDrive", "Sign in with your Microsoft account", OneDriveBlue) { connectOneDrive() }
+                    folderApps.forEach { p ->
+                        Choice(p.name, "Choose a folder through the ${p.name} app", Color(p.brandColor)) { openCloud(p) }
+                    }
+                    Choice("Another app's folder", "Any app that shares folders in Android's picker", Color(0xFF90A4AE)) { onRequestFolderGrant(null) }
+                    Text(
+                        "To remove an account later, long-press it in the left pane.",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showAddCloud = false }) { Text("Cancel") } }
+        )
+    }
+    if (showOneDriveSetup) {
+        val valid = com.folddesk.os.onedrive.OneDriveAuth.isValidClientId(oneDriveIdInput)
+        AlertDialog(
+            onDismissRequest = { showOneDriveSetup = false },
+            title = { Text("Set up OneDrive (once)") },
+            text = {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                    Text(
+                        "The OneDrive app doesn't let other apps open its folders, so FoldDesk signs in to Microsoft directly. " +
+                            "Microsoft needs a free \"app ID\" for that, which you create once:",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    com.folddesk.os.onedrive.OneDriveAuth.SETUP_STEPS.forEachIndexed { i, step ->
+                        Text("${i + 1}. $step", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp))
+                    }
+                    TextButton(onClick = {
+                        runCatching {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                Uri.parse("https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }) { Text("Open App registrations") }
+                    OutlinedTextField(
+                        value = oneDriveIdInput, onValueChange = { oneDriveIdInput = it.trim() }, singleLine = true,
+                        label = { Text("Application (client) ID") },
+                        isError = oneDriveIdInput.isNotEmpty() && !valid,
+                        supportingText = { if (oneDriveIdInput.isNotEmpty() && !valid) Text("It looks like 1a2b3c4d-1234-5678-9abc-1a2b3c4d5e6f") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("You only do this once. Your password is typed on Microsoft's page, never in FoldDesk.",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = valid, onClick = {
+                    com.folddesk.os.onedrive.OneDriveAuth.setClientId(context, oneDriveIdInput)
+                    showOneDriveSetup = false
+                    connectOneDrive()
+                }) { Text("Save and sign in") }
+            },
+            dismissButton = { TextButton(onClick = { showOneDriveSetup = false }) { Text("Cancel") } }
+        )
+    }
     popupChooserFor?.let { file ->
         val mime = file.mimeType.ifBlank {
             android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.name.substringAfterLast('.', "").lowercase()) ?: "*/*"
@@ -1160,8 +1300,10 @@ fun ExplorerWindow(
 }
 
 internal val FolderYellow = Color(0xFFF2C14E)
+internal val GoogleGreen = Color(0xFF34A853)
+internal val OneDriveBlue = Color(0xFF0F78D4)
 
-private fun formatGb(bytes: Long): String = "%.1f GB".format(bytes / (1024.0 * 1024 * 1024))
+private fun formatGb(bytes: Long): String = DriveCapacities.formatGb(bytes)
 
 private fun hasThumbnail(item: SafFileItem): Boolean = !item.isDirectory &&
     (item.mimeType.startsWith("image/") || item.mimeType.startsWith("video/") ||
@@ -1180,6 +1322,13 @@ private fun ItemThumb(item: SafFileItem, size: Dp) {
     }
     val b = bmp
     if (b != null) Image(b, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))
+    else FileGlyph(item, size)
+}
+
+/** Windows 11-style folder for folders, the coloured file-type icon for files. */
+@Composable
+internal fun FileGlyph(item: SafFileItem, size: Dp) {
+    if (item.isDirectory) com.folddesk.os.ui.theme.Win11FolderIcon(size)
     else {
         val (ic, tint) = iconFor(item)
         Icon(ic, contentDescription = null, tint = tint, modifier = Modifier.size(size))
@@ -1357,7 +1506,8 @@ private fun NavHeader(text: String, icon: ImageVector) {
 @Composable
 private fun NavItem(
     icon: ImageVector, tint: Color, label: String, iconOnly: Boolean, selected: Boolean, indent: Boolean = false, sub: String? = null,
-    chevron: Boolean? = null, onChevron: () -> Unit = {}, extraIndent: Boolean = false, onClick: () -> Unit
+    chevron: Boolean? = null, onChevron: () -> Unit = {}, extraIndent: Boolean = false,
+    glyph: (@Composable () -> Unit)? = null, onClick: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1384,7 +1534,7 @@ private fun NavItem(
             }
             Spacer(Modifier.width(4.dp))
         }
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        if (glyph != null) glyph() else Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         if (!iconOnly) {
             Spacer(Modifier.width(10.dp))
             Column {
@@ -1408,15 +1558,27 @@ private fun HeaderCell(text: String, active: Boolean, asc: Boolean, modifier: Mo
     )
 }
 
-/** "This PC": Folders (Documents, Downloads, ...) and "Devices and drives" with capacity bars. */
+/**
+ * "This PC" like Windows 11: Devices and drives (drive tiles with capacity bars), Cloud storage (each signed-in
+ * account as a drive with its free space) and Folders. [tiles] false shows the Details list instead.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThisPcView(
+    tiles: Boolean,
     pendingGrant: KnownFolder?,
     grantedTrees: List<String>,
     pendingCloud: CloudProvider?,
-    cloudProviders: List<CloudProvider>,
+    driveAccounts: List<String>,
+    driveClient: CloudDriveApi?,
+    oneDriveAccounts: List<String>,
+    oneDriveClient: CloudDriveApi?,
     cloudLocations: List<StorageLocation>,
-    onOpenCloud: (CloudProvider) -> Unit,
+    cloudProviders: List<CloudProvider>,
+    onOpenGoogle: (String) -> Unit,
+    onOpenOneDrive: (String) -> Unit,
+    onOpenLocation: (String) -> Unit,
+    onAddCloud: () -> Unit,
     onConnectCloud: () -> Unit,
     onOpenCloudApp: (CloudProvider) -> Unit,
     onOpenKnown: (KnownFolder) -> Unit,
@@ -1448,12 +1610,8 @@ private fun ThisPcView(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Make sure you're signed in to the ${p.name} app. Tap Connect, open the menu (☰) in the picker, choose ${p.name}, " +
-                            "open the folder you want (or the top folder) and tap \"Use this folder\". It then opens here like a drive: " +
-                            "browse, copy, paste, rename and delete. FoldDesk never sees your password. " +
-                            "If ${p.name} doesn't allow choosing a folder, open the app instead." +
-                            (if (p.name == "Google Drive") "\n\nTwo Google accounts: each account added to this phone shows as its own Drive in the picker's menu (☰), " +
-                                "so connect them one after the other. If the second account is missing, add it in the Google Drive app (tap your photo, then Add another account)." else "") +
-                            "\n\nTo disconnect later, long-press the folder in the left pane.",
+                            "open the folder you want and tap \"Use this folder\". It then opens here like a drive. " +
+                            "FoldDesk never sees your password. If \"Use this folder\" is greyed out, ${p.name} doesn't share folders with other apps.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Row {
@@ -1463,90 +1621,100 @@ private fun ThisPcView(
                 }
             }
         }
-        // Like Windows "This PC": Devices and drives (with capacity bars) first, then Folders.
-        DevicesAndDrivesSection(onOpenDrive = onOpenDrive, refreshKey = refreshKey)
-        Spacer(Modifier.height(10.dp))
-        Text("Folders", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
-        val rows = ExplorerPolicy.knownFolders.chunked(3)
-        rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                row.forEach { f ->
-                    val granted = ExplorerPolicy.grantedTreeFor(f.docId, grantedTrees) != null
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-                            .semantics { contentDescription = "Folder ${f.label}" }
-                            .clickable { onOpenKnown(f) }
-                            .padding(10.dp)
-                    ) {
-                        Icon(Icons.Default.Folder, contentDescription = null, tint = FolderYellow, modifier = Modifier.size(34.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(f.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                            Text(if (granted) "Phone storage" else "Tap to allow", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+
+        DevicesAndDrivesSection(onOpenDrive = onOpenDrive, refreshKey = refreshKey, tiles = tiles)
+        Spacer(Modifier.height(8.dp))
+
+        // Cloud storage: each signed-in account behaves like a network drive.
+        Win11SectionHeader("Cloud storage")
+        @Composable
+        fun CloudEntries() {
+            driveAccounts.forEach { email ->
+                CloudAccountEntry(tiles, "Google Drive", email, GoogleGreen, driveClient) { onOpenGoogle(email) }
+            }
+            oneDriveAccounts.forEach { email ->
+                CloudAccountEntry(tiles, "OneDrive", email, OneDriveBlue, oneDriveClient) { onOpenOneDrive(email) }
+            }
+            cloudLocations.forEach { loc ->
+                val provider = cloudProviders.firstOrNull { it.packageName == loc.providerPackage }
+                CloudAccountEntry(tiles, provider?.name ?: "Cloud folder", loc.label.substringAfter(" / ", loc.label),
+                    provider?.let { Color(it.brandColor) } ?: OneDriveBlue, null) { onOpenLocation(loc.uri) }
+            }
+            if (tiles) Win11DriveTile(
+                glyph = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(30.dp), tint = MaterialTheme.colorScheme.primary) },
+                title = "Add cloud account", freeBytes = 0, totalBytes = 0,
+                subtitle = "Google Drive, OneDrive and more", onClick = onAddCloud
+            ) else Win11DetailsRow(
+                glyph = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) },
+                name = "Add cloud account", type = "", total = "", free = "", onClick = onAddCloud
+            )
+        }
+        if (tiles) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { CloudEntries() }
+        else Column { CloudEntries() }
+        Spacer(Modifier.height(8.dp))
+
+        Win11SectionHeader("Folders")
+        if (tiles) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ExplorerPolicy.knownFolders.forEach { f ->
+                val granted = ExplorerPolicy.grantedTreeFor(f.docId, grantedTrees) != null
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .width(200.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .semantics { contentDescription = "Folder ${f.label}" }
+                        .clickable { onOpenKnown(f) }
+                        .padding(8.dp)
+                ) {
+                    com.folddesk.os.ui.theme.Win11FolderIcon(44.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(f.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Text(if (granted) "Phone storage" else "Tap to allow", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
+        } else ExplorerPolicy.knownFolders.forEach { f ->
+            val granted = ExplorerPolicy.grantedTreeFor(f.docId, grantedTrees) != null
+            Win11DetailsRow(
+                glyph = { com.folddesk.os.ui.theme.Win11FolderIcon(22.dp) },
+                name = f.label, type = if (granted) "File folder" else "Tap to allow", total = "", free = "",
+                onClick = { onOpenKnown(f) }
+            )
         }
-        Spacer(Modifier.height(10.dp))
-        Text("Cloud storage", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
-        cloudProviders.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                row.forEach { p ->
-                    val n = cloudLocations.count { it.providerPackage == p.packageName }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-                            .semantics { contentDescription = "Cloud ${p.name}" }
-                            .clickable { onOpenCloud(p) }
-                            .padding(10.dp)
-                    ) {
-                        Icon(
-                            if (p.installed) Icons.Default.Cloud else Icons.Default.CloudOff, contentDescription = null,
-                            tint = if (p.installed) Color(p.brandColor) else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(34.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(p.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                when {
-                                    n == 1 -> "Connected"
-                                    n > 1 -> "$n folders connected"
-                                    p.installed -> "Tap to connect"
-                                    else -> "Not installed · Get app"
-                                },
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
-                            )
-                        }
-                    }
-                }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-        Text(
-            "Cloud folders open through each app's own sign-in. Copy and paste work between cloud, phone and USB drives.",
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
-
+/** A cloud account as a drive: free space from the service when it reports it. */
+@Composable
+private fun CloudAccountEntry(tiles: Boolean, service: String, account: String, color: Color, client: CloudDriveApi?, onClick: () -> Unit) {
+    var quota by remember(account, client) { mutableStateOf<com.folddesk.os.gdrive.DriveQuota?>(null) }
+    if (client != null) LaunchedEffect(account, client) { quota = client.quota(account) }
+    val q = quota?.takeIf { it.limitBytes > 0 }
+    val title = "$service – ${account.substringBefore('@')}"
+    if (tiles) Win11DriveTile(
+        glyph = { com.folddesk.os.ui.theme.Win11CloudIcon(46.dp, color) },
+        title = title,
+        freeBytes = q?.let { it.limitBytes - it.usedBytes } ?: 0L,
+        totalBytes = q?.limitBytes ?: 0L,
+        subtitle = if (q == null) account else null,
+        onClick = onClick
+    ) else Win11DetailsRow(
+        glyph = { com.folddesk.os.ui.theme.Win11CloudIcon(22.dp, color) },
+        name = title, type = "Cloud drive",
+        total = q?.let { DriveCapacities.formatGb(it.limitBytes) } ?: "",
+        free = q?.let { DriveCapacities.formatGb(it.limitBytes - it.usedBytes) } ?: "",
+        onClick = onClick
+    )
+}
 
 /** Navigation entry for an allowed folder or cloud account, with a long-press / right-click "Disconnect" menu. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LocationNavItem(
     icon: ImageVector, tint: Color, label: String, iconOnly: Boolean, selected: Boolean,
-    onOpen: () -> Unit, onDisconnect: () -> Unit, disconnectLabel: String = "Disconnect"
+    onOpen: () -> Unit, onDisconnect: () -> Unit, disconnectLabel: String = "Disconnect",
+    glyph: (@Composable () -> Unit)? = null, sub: String? = null, startPad: Dp = 22.dp
 ) {
     var menu by remember { mutableStateOf(false) }
     Box {
@@ -1567,13 +1735,16 @@ private fun LocationNavItem(
                     }
                 }
                 .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
-                .padding(start = if (iconOnly) 10.dp else 22.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+                .padding(start = if (iconOnly) 10.dp else startPad, end = 8.dp, top = 8.dp, bottom = 8.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            if (glyph != null) glyph() else Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
             if (!iconOnly) {
                 Spacer(Modifier.width(10.dp))
-                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column {
+                    Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -1583,129 +1754,251 @@ private fun LocationNavItem(
     }
 }
 
-/** "Phone storage": capacity, then every phone folder FoldDesk may open, and a button to add another. */
+/** "Phone storage" like a drive in Windows: the C: tile with its capacity bar, then the folders on it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PhoneStorageView(
+    tiles: Boolean,
     phoneDrive: DriveCapacity?,
     locations: List<String>,
     labelOf: (String) -> String,
     onOpen: (String) -> Unit,
+    onOpenKnown: (KnownFolder) -> Unit,
+    grantedTrees: List<String>,
     onAdd: () -> Unit,
     onDisconnect: (String) -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = Color(0xFF4FC3F7), modifier = Modifier.size(40.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Phone storage", style = MaterialTheme.typography.titleMedium)
-                phoneDrive?.takeIf { it.totalBytes > 0 }?.let { d ->
-                    LinearProgressIndicator(progress = { d.usedFraction }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                    Text("${formatGb(d.freeBytes)} free of ${formatGb(d.totalBytes)}", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        Win11SectionHeader("Devices and drives")
+        Win11DriveTile(
+            glyph = { com.folddesk.os.ui.theme.Win11DriveIcon(46.dp, system = true) },
+            title = "Phone storage (C:)",
+            freeBytes = phoneDrive?.freeBytes ?: 0L,
+            totalBytes = phoneDrive?.totalBytes ?: 0L,
+            onClick = {},
+            width = 340.dp
+        )
+        Spacer(Modifier.height(12.dp))
+        Win11SectionHeader("Folders on this phone")
+        // Known folders not allowed yet still show, so one tap asks Android for them.
+        val known = ExplorerPolicy.knownFolders.filter { f -> locations.none { ExplorerPolicy.grantedTreeFor(f.docId, listOf(it)) != null } }
+        if (tiles) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            locations.forEach { uri -> PhoneFolderTile(labelOf(uri), "Allowed", onOpen = { onOpen(uri) }, onDisconnect = { onDisconnect(uri) }) }
+            known.forEach { f -> PhoneFolderTile(f.label, "Tap to allow", onOpen = { onOpenKnown(f) }, onDisconnect = null) }
+        } else {
+            locations.forEach { uri ->
+                Win11DetailsRow({ com.folddesk.os.ui.theme.Win11FolderIcon(22.dp) }, labelOf(uri), "File folder", "", "",
+                    onClick = { onOpen(uri) }, onLongClick = { onDisconnect(uri) })
+            }
+            known.forEach { f ->
+                Win11DetailsRow({ com.folddesk.os.ui.theme.Win11FolderIcon(22.dp) }, f.label, "Tap to allow", "", "", onClick = { onOpenKnown(f) })
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Text("Folders on this phone", style = MaterialTheme.typography.titleSmall)
+        TextButton(onClick = onAdd, modifier = Modifier.padding(top = 6.dp)) { Text("+ Add another folder from phone storage…") }
         Text(
-            "Android lets File Explorer open phone folders you allow once. Long-press a folder to disconnect it.",
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 8.dp)
+            "Android lets File Explorer open the phone folders you allow once. Long-press a folder to remove it.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        locations.forEach { uri ->
-            LocationNavItem(Icons.Default.Folder, FolderYellow, labelOf(uri), false, false, onOpen = { onOpen(uri) }, onDisconnect = { onDisconnect(uri) })
-        }
-        if (locations.isEmpty()) Text("No phone folders allowed yet.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
-        TextButton(onClick = onAdd) { Text("+ Add a folder from phone storage…") }
     }
 }
 
-/** FoldDesk's Recycle bin: restore or delete permanently, like Windows. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PhoneFolderTile(label: String, sub: String, onOpen: () -> Unit, onDisconnect: (() -> Unit)?) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .width(200.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .semantics { contentDescription = "Folder $label" }
+                .combinedClickable(onClick = onOpen, onLongClick = { if (onDisconnect != null) menu = true })
+                .padding(8.dp)
+        ) {
+            com.folddesk.os.ui.theme.Win11FolderIcon(44.dp)
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; onOpen() })
+            if (onDisconnect != null) DropdownMenuItem(text = { Text("Remove from File Explorer") }, onClick = { menu = false; onDisconnect() })
+        }
+    }
+}
+
+/**
+ * Recycle bin like Windows: items deleted in File Explorer plus the phone's own Trash (photos, videos, music and
+ * files other apps moved to Android's Trash), in one list. Restore puts them back; Delete permanently removes them.
+ */
 @Composable
 private fun RecycleBinView(
     bin: RecycleBin,
     rootLabelOf: (String) -> String,
     onStatusMessage: (String) -> Unit,
-    onOpenPhoneTrash: () -> Unit
+    onOpenPhoneTrash: () -> Unit,
+    largeIcons: Boolean = false
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<RecycledEntry>?>(null) }
+    var phoneItems by remember { mutableStateOf<List<PhoneTrashItem>>(emptyList()) }
+    var phoneAllowed by remember { mutableStateOf(PhoneTrash.hasPermission(context)) }
     var reload by remember { mutableIntStateOf(0) }
     var sel by remember { mutableStateOf(setOf<String>()) }
     var confirmEmpty by remember { mutableStateOf(false) }
-    LaunchedEffect(reload) { entries = bin.list(); sel = sel.filter { k -> entries.orEmpty().any { it.binUri == k } }.toSet() }
+    // Android's own Restore / Delete confirmation for phone Trash items.
+    val systemConfirm = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { reload++ }
+    val askPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { res -> phoneAllowed = res.values.any { it } || PhoneTrash.hasPermission(context); reload++ }
+    fun confirmWithAndroid(pi: android.app.PendingIntent?) {
+        if (pi == null) { onStatusMessage("Android didn't allow that change."); return }
+        runCatching { systemConfirm.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build()) }
+    }
+
+    LaunchedEffect(reload, phoneAllowed) {
+        entries = bin.list()
+        phoneItems = if (phoneAllowed) PhoneTrash.list(context) else emptyList()
+        val keys = entries.orEmpty().map { it.binUri } + phoneItems.map { it.uri.toString() }
+        sel = sel.filter { it in keys }.toSet()
+    }
     val list = entries.orEmpty()
     val chosen = list.filter { it.binUri in sel }
+    val chosenPhone = phoneItems.filter { it.uri.toString() in sel }
+    val total = list.size + phoneItems.size
+
+    fun restoreChosen() {
+        scope.launch {
+            if (chosen.isNotEmpty()) {
+                val ok = chosen.count { bin.restore(it) }
+                onStatusMessage("Restored $ok of ${chosen.size} item(s) to where they were.")
+            }
+            if (chosenPhone.isNotEmpty()) confirmWithAndroid(PhoneTrash.restoreRequest(context, chosenPhone.map { it.uri }))
+            sel = emptySet(); reload++
+        }
+    }
+    fun deleteChosen() {
+        scope.launch {
+            if (chosen.isNotEmpty()) {
+                val ok = chosen.count { bin.deleteForever(it) }
+                onStatusMessage("Deleted $ok item(s) permanently.")
+            }
+            if (chosenPhone.isNotEmpty()) confirmWithAndroid(PhoneTrash.deleteRequest(context, chosenPhone.map { it.uri }))
+            sel = emptySet(); reload++
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-            ToolbarButton(Icons.Default.RestoreFromTrash, "Restore", enabled = chosen.isNotEmpty(), showLabel = true) {
-                scope.launch {
-                    val ok = chosen.count { bin.restore(it) }
-                    onStatusMessage("Restored $ok of ${chosen.size} item(s) to where they were.")
-                    sel = emptySet(); reload++
-                }
-            }
-            ToolbarButton(Icons.Default.Delete, "Delete permanently", enabled = chosen.isNotEmpty(), showLabel = true) {
-                scope.launch {
-                    val ok = chosen.count { bin.deleteForever(it) }
-                    onStatusMessage("Deleted $ok item(s) permanently.")
-                    sel = emptySet(); reload++
-                }
-            }
+            ToolbarButton(Icons.Default.RestoreFromTrash, "Restore", enabled = sel.isNotEmpty(), showLabel = true) { restoreChosen() }
+            ToolbarButton(Icons.Default.Delete, "Delete permanently", enabled = sel.isNotEmpty(), showLabel = true) { deleteChosen() }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { confirmEmpty = true }, enabled = list.isNotEmpty()) { Text("Empty Recycle bin") }
+            TextButton(onClick = { confirmEmpty = true }, enabled = total > 0) { Text("Empty Recycle bin") }
         }
         HorizontalDivider()
-        if (entries == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("Loading…") }
-        else if (list.isEmpty()) Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("The Recycle bin is empty.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-            Text("Files you delete in File Explorer come here first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            items(list, key = { it.binUri }) { e ->
-                val on = e.binUri in sel
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
-                        .clickable { sel = if (on) sel - e.binUri else sel + e.binUri }
-                        .padding(horizontal = 6.dp, vertical = 7.dp)
-                ) {
-                    Checkbox(checked = on, onCheckedChange = { sel = if (on) sel - e.binUri else sel + e.binUri }, modifier = Modifier.size(32.dp))
-                    val fake = SafFileItem(Uri.parse(e.binUri), e.name, e.isDirectory, "", e.sizeBytes, e.deletedAt)
-                    val (ic, tint) = iconFor(fake)
-                    Icon(ic, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        if (PhoneTrash.supported && !phoneAllowed) {
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    com.folddesk.os.ui.theme.Win11RecycleBinIcon(30.dp, full = true)
                     Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(e.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("From ${e.locationLabel(rootLabelOf(e.rootUri))}", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "Show the phone's Trash here too: photos, videos, music and files you deleted in other apps.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { askPermission.launch(PhoneTrash.permissions()) }) { Text("Allow") }
+                }
+            }
+        }
+        if (entries == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("Loading…") }
+        else if (total == 0) Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            com.folddesk.os.ui.theme.Win11RecycleBinIcon(72.dp)
+            Text("The Recycle bin is empty.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            Text(
+                if (phoneAllowed) "Nothing deleted in File Explorer or in the phone's Trash."
+                else "Files you delete in File Explorer come here first.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            // One row model for both kinds, so Details and Large icons work the same way.
+            data class Row4(val key: String, val item: SafFileItem, val from: String, val date: String, val thumb: Boolean)
+            val rows = list.map { e ->
+                Row4(e.binUri, SafFileItem(Uri.parse(e.binUri), e.name, e.isDirectory, "", e.sizeBytes, e.deletedAt),
+                    "From ${e.locationLabel(rootLabelOf(e.rootUri))}", "Deleted " + ExplorerPolicy.formatDate(e.deletedAt), false)
+            } + phoneItems.map { t ->
+                Row4(t.uri.toString(), SafFileItem(t.uri, t.name, false, t.mimeType, t.sizeBytes, t.expiresAtMillis),
+                    "Phone Trash · ${t.folder.ifBlank { "Phone storage" }}",
+                    "Removed for good " + ExplorerPolicy.formatDate(t.expiresAtMillis).substringBefore(' '), true)
+            }
+            fun toggleKey(k: String) { sel = if (k in sel) sel - k else sel + k }
+            if (largeIcons) LazyVerticalGrid(columns = GridCells.Adaptive(116.dp), modifier = Modifier.weight(1f).fillMaxWidth().padding(6.dp)) {
+                items(rows.size, key = { rows[it].key }) { i ->
+                    val r = rows[i]; val on = r.key in sel
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(4.dp).clip(RoundedCornerShape(6.dp))
+                            .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                            .clickable { toggleKey(r.key) }.padding(6.dp)
+                    ) {
+                        ItemThumb(r.item, 76.dp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(r.item.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     }
-                    Text("Deleted " + ExplorerPolicy.formatDate(e.deletedAt), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(170.dp))
-                    Text(ExplorerPolicy.formatSize(fake), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, modifier = Modifier.width(72.dp))
+                }
+            } else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                items(rows, key = { it.key }) { r ->
+                    val on = r.key in sel
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                            .clickable { toggleKey(r.key) }
+                            .padding(horizontal = 6.dp, vertical = 7.dp)
+                    ) {
+                        Checkbox(checked = on, onCheckedChange = { toggleKey(r.key) }, modifier = Modifier.size(32.dp))
+                        ItemThumb(r.item, 22.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(r.item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(r.from, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(r.date, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.width(170.dp))
+                        Text(ExplorerPolicy.formatSize(r.item), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, modifier = Modifier.width(72.dp))
+                    }
                 }
             }
         }
         HorizontalDivider()
-        TextButton(onClick = onOpenPhoneTrash, modifier = Modifier.padding(start = 6.dp)) {
-            Text("Files deleted in other apps? Open the phone's Trash (My Files)")
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
+            Text(
+                "Samsung Gallery and My Files keep their own Trash:",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+            )
+            TextButton(onClick = onOpenPhoneTrash) { Text("Open My Files Trash") }
         }
     }
     if (confirmEmpty) AlertDialog(
         onDismissRequest = { confirmEmpty = false },
         title = { Text("Empty the Recycle bin?") },
-        text = { Text("${list.size} item(s) will be deleted permanently.") },
+        text = { Text("$total item(s) will be deleted permanently." + if (phoneItems.isNotEmpty()) " Android will ask once more for the ${phoneItems.size} item(s) in the phone's Trash." else "") },
         confirmButton = {
             TextButton(onClick = {
                 confirmEmpty = false
                 scope.launch {
                     val ok = list.count { bin.deleteForever(it) }
-                    onStatusMessage("Emptied the Recycle bin ($ok item(s) deleted).")
+                    if (list.isNotEmpty()) onStatusMessage("Emptied the Recycle bin ($ok item(s) deleted).")
+                    if (phoneItems.isNotEmpty()) confirmWithAndroid(PhoneTrash.deleteRequest(context, phoneItems.map { it.uri }))
                     reload++
                 }
             }) { Text("Empty", color = MaterialTheme.colorScheme.error) }

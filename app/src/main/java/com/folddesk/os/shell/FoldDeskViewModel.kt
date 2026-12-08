@@ -809,6 +809,25 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         pushNotification("Disconnected Google Drive $email from File Explorer.")
     }
 
+    /** OneDrive for File Explorer through Microsoft sign-in (accounts are loaded from FoldDesk's private storage). */
+    val oneDriveClient = com.folddesk.os.onedrive.OneDriveClient(getApplication<android.app.Application>().also {
+        com.folddesk.os.onedrive.OneDriveAccounts.load(it)
+    })
+
+    fun disconnectOneDrive(email: String) {
+        com.folddesk.os.onedrive.OneDriveAuth.signOut(getApplication(), email)
+        pushNotification("Removed OneDrive $email from File Explorer.")
+    }
+
+    /** Called when Microsoft's sign-in page returns to FoldDesk. */
+    fun completeOneDriveSignIn(redirect: android.net.Uri) {
+        viewModelScope.launch {
+            com.folddesk.os.onedrive.OneDriveAuth.complete(getApplication(), redirect)
+                .onSuccess { pushNotification("OneDrive connected: $it. It's under Cloud storage in File Explorer.") }
+                .onFailure { pushNotification("OneDrive sign-in didn't finish: ${it.message}") }
+        }
+    }
+
     /** Desktop Recycle Bin: FoldDesk's own Recycle bin in File Explorer (restore / empty). */
     fun openRecycleBin() {
         openWindow(InternalAppType.FILE_MANAGER, customTitle = "Recycle Bin",

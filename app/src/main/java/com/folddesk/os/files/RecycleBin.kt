@@ -115,3 +115,89 @@ class RecycleBin(private val context: Context) {
         const val BIN_FOLDER = ".FoldDesk Recycle Bin"
     }
 }
+
+/** An item in Android's own Trash (MediaStore, Android 11+): files other apps moved to the phone's Trash. */
+data class PhoneTrashItem(
+    val uri: Uri,
+    val name: String,
+    val sizeBytes: Long,
+    val mimeType: String,
+    val expiresAtMillis: Long,
+    val folder: String
+)
+
+/**
+ * The phone's shared Trash. Android 11+ keeps "trashed" photos, videos, music and files in MediaStore for 30 days;
+ * FoldDesk lists them in its Recycle bin and restores / deletes them through Android's own confirmation.
+ * Apps that keep a private Trash (Samsung Gallery, Samsung My Files) can't be read by any other app; the
+ * Recycle bin offers buttons to open those.
+ */
+object PhoneTrash {
+    val supported: Boolean get() = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+
+    fun permissions(): Array<String> = if (android.os.Build.VERSION.SDK_INT >= 33) arrayOf(
+        android.Manifest.permission.READ_MEDIA_IMAGES,
+        android.Manifest.permission.READ_MEDIA_VIDEO,
+        android.Manifest.permission.READ_MEDIA_AUDIO
+    ) else arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+
+    fun hasPermission(context: Context): Boolean = permissions().any {
+        androidx.core.content.ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
+    suspend fun list(context: Context): List<PhoneTrashItem> = withContext(Dispatchers.IO) {
+        if (!supported) return@withContext emptyList()
+        val out = mutableListOf<PhoneTrashItem>()
+        runCatching {
+            val collection = android.provider.MediaStore.Files.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL)
+            val cols = arrayOf(
+                android.provider.MediaStore.MediaColumns._ID,
+                android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+                android.provider.MediaStore.MediaColumns.SIZE,
+                android.provider.MediaStore.MediaColumns.MIME_TYPE,
+                android.provider.MediaStore.MediaColumns.DATE_EXPIRES,
+                android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE
+            )
+            val args = android.os.Bundle().apply {
+                putInt(android.provider.MediaStore.QUERY_ARG_MATCH_TRASHED, android.provider.MediaStore.MATCH_ONLY)
+                putStringArray(android.content.ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(android.provider.MediaStore.MediaColumns.DATE_EXPIRES))
+                putInt(android.content.ContentResolver.QUERY_ARG_SORT_DIRECTION, android.content.ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
+            }
+            context.contentResolver.query(collection, cols, args, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val mediaType = c.getInt(6)
+                    val base = when (mediaType) {
+                        android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE -> android.provider.MediaStore.Images.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL)
+                        android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO -> android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL)
+                        android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO -> android.provider.MediaStore.Audio.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL)
+                        else -> collection
+                    }
+                    // Android stores a ".trashed-<time>-" prefix in the name while an item is in the Trash.
+                    val raw = c.getString(1).orEmpty()
+                    val name = raw.replace(Regex("^\\.trashed-\\d+-"), "")
+                    out += PhoneTrashItem(
+                        uri = android.content.ContentUris.withAppendedId(base, id),
+                        name = name.ifBlank { "Item $id" },
+                        sizeBytes = c.getLong(2),
+                        mimeType = c.getString(3).orEmpty(),
+                        expiresAtMillis = c.getLong(4) * 1000,
+                        folder = c.getString(5).orEmpty().trimEnd('/')
+                    )
+                }
+            }
+        }
+        out
+    }
+
+    /** Android shows its own "Restore?" confirmation for these. */
+    fun restoreRequest(context: Context, uris: List<Uri>): android.app.PendingIntent? = runCatching {
+        if (!supported) null else android.provider.MediaStore.createTrashRequest(context.contentResolver, uris, false)
+    }.getOrNull()
+
+    /** Android shows its own "Delete permanently?" confirmation for these. */
+    fun deleteRequest(context: Context, uris: List<Uri>): android.app.PendingIntent? = runCatching {
+        if (!supported) null else android.provider.MediaStore.createDeleteRequest(context.contentResolver, uris)
+    }.getOrNull()
+}
