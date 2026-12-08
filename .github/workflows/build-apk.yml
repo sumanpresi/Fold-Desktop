@@ -73,26 +73,14 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
-      - name: Upload Debug APK Artifact (always before release attempt)
+      # Kept only as a build artifact for troubleshooting; it is not published to Releases.
+      - name: Upload Debug APK Artifact
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: FoldDeskOS-v1.2-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-      - name: Publish Debug APK as a GitHub Release (pushes to main only)
-        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          TAG="v${VERSION}-build${GITHUB_RUN_NUMBER}"
-          cp app/build/outputs/apk/debug/*.apk "FoldDeskOS-${VERSION}-debug.apk"
-          gh release create "$TAG" "FoldDeskOS-${VERSION}-debug.apk" \
-            --target "$GITHUB_SHA" --prerelease \
-            --title "FoldDesk OS ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
-            --notes "Debug APK built automatically from ${GITHUB_SHA}. Install on the phone (allow installing from unknown sources)."
 
       - name: Decode Release Keystore (if configured in repository secrets)
         id: decode_keystore
@@ -105,9 +93,9 @@ jobs:
             echo "keystore_path=${RUNNER_TEMP}/folddesk-release.jks" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Release APK (does not block Debug APK availability)
+      # The release APK is the one Suman installs, so a failing release build fails the run.
+      - name: Build Release APK
         id: release_build
-        continue-on-error: true
         env:
           FOLDDESK_KEYSTORE_PATH: ${{ steps.decode_keystore.outputs.keystore_path }}
           FOLDDESK_KEYSTORE_PASSWORD: ${{ secrets.FOLDDESK_KEYSTORE_PASSWORD }}
@@ -119,17 +107,29 @@ jobs:
         if: always()
         run: rm -f "${RUNNER_TEMP}/folddesk-release.jks"
 
-      - name: Attach optimised release APK to the GitHub Release (pushes to main only)
-        if: steps.release_build.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Check the release APK (not debuggable, correct version)
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT2" dump badging "$APK" > badging.txt
+          head -1 badging.txt
+          if grep -q "application-debuggable" badging.txt; then echo "Release APK is debuggable"; exit 1; fi
+          grep -q "launchable-activity: name='com.folddesk.os.MainActivity'" badging.txt
+
+      - name: Publish one APK as a GitHub Release (pushes to main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           TAG="v${VERSION}-build${GITHUB_RUN_NUMBER}"
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          cp "$APK" "FoldDeskOS-${VERSION}-release.apk"
-          ls -l app/build/outputs/apk/debug/*.apk "FoldDeskOS-${VERSION}-release.apk"
-          gh release upload "$TAG" "FoldDeskOS-${VERSION}-release.apk" --clobber
+          cp "$APK" "FoldDeskOS-${VERSION}.apk"
+          ls -l "FoldDeskOS-${VERSION}.apk"
+          gh release create "$TAG" "FoldDeskOS-${VERSION}.apk" \
+            --target "$GITHUB_SHA" --latest \
+            --title "FoldDesk OS ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Built automatically from ${GITHUB_SHA}. Optimised release APK; installs over earlier FoldDesk versions without losing data (allow installing from unknown sources)."
 
       - name: Upload Release APK Artifact
         if: steps.release_build.outcome == 'success'
