@@ -122,6 +122,7 @@ class ShellScreenshotTest {
         compose.onNodeWithContentDescription("Folder Documents").assertExists()
         compose.onNodeWithContentDescription("New").assertExists()
         compose.onNodeWithContentDescription("Sort").assertExists()
+        compose.onNodeWithContentDescription("More").assertExists()
         compose.onNodeWithContentDescription("Cloud Google Drive").performScrollTo().assertExists()
     }
 

@@ -279,11 +279,46 @@ class SafFileRepository(private val context: Context) {
         parent.createDirectory(clean) != null
     }
 
-    suspend fun renameItem(itemUri: Uri, newName: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun renameItem(itemUri: Uri, newName: String): Boolean = renameDocument(itemUri, newName) != null
+
+    /**
+     * Renames through DocumentsContract and returns the item's new address (phone storage changes it on rename).
+     * DocumentFile.fromSingleUri(...).renameTo() always throws, so the old rename never worked.
+     */
+    suspend fun renameDocument(itemUri: Uri, newName: String): Uri? = withContext(Dispatchers.IO) {
         val clean = newName.trim()
-        if (clean.isEmpty()) return@withContext false
-        val doc = DocumentFile.fromSingleUri(context, itemUri) ?: return@withContext false
-        doc.renameTo(clean)
+        if (clean.isEmpty() || clean.contains('/')) return@withContext null
+        runCatching { android.provider.DocumentsContract.renameDocument(context.contentResolver, itemUri, clean) }.getOrNull()
+    }
+
+    /** SHA-256 of a file's contents (for finding exact duplicates), or null if it can't be read. */
+    suspend fun sha256Of(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    digest.update(buf, 0, n)
+                }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            }
+        }.getOrNull()
+    }
+
+    /** Files in a folder and its subfolders (for the duplicate finder), up to [limit]. */
+    suspend fun listFilesRecursive(doc: DocumentFile, limit: Int = 5000): List<SafFileItem> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<SafFileItem>()
+        val queue = ArrayDeque(listOf(doc))
+        while (queue.isNotEmpty() && out.size < limit) {
+            val d = queue.removeFirst()
+            runCatching { d.listFiles() }.getOrDefault(emptyArray()).forEach { c ->
+                if (c.isDirectory) queue.addLast(c)
+                else if (out.size < limit) out += SafFileItem(c.uri, c.name ?: "", false, c.type ?: "", c.length(), c.lastModified())
+            }
+        }
+        out
     }
 
     suspend fun deleteItem(itemUri: Uri): Boolean = withContext(Dispatchers.IO) {

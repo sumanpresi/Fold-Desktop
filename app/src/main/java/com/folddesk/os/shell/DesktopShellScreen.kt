@@ -737,6 +737,10 @@ fun DesktopShellScreen(
                                         val d = drives.firstOrNull { it.label.equals(cap.label, ignoreCase = true) } ?: drives.firstOrNull()
                                         val intent = d?.let { viewModel.openDrive(it) }
                                         if (intent != null) onRequestDriveAccess(intent) else onRequestAddLocation()
+                                    },
+                                    onOpenInNewWindow = { root, segs ->
+                                        viewModel.openWindow(InternalAppType.FILE_MANAGER,
+                                            payload = com.folddesk.os.windowmanager.WindowPayload(leftRootUri = root, leftPanePath = segs))
                                     }
                                 ) else FileManagerWindow(
                                     authorizedTreeUri = preferences.safTreeUri,

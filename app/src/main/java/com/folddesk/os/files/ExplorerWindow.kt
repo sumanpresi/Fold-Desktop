@@ -22,8 +22,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -57,6 +66,12 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -99,6 +114,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import com.folddesk.os.androidintegration.StorageLocation
@@ -206,7 +222,8 @@ fun ExplorerWindow(
     onStatusMessage: (String) -> Unit,
     storageLocations: List<StorageLocation>,
     onRequestFolderGrant: (Uri?) -> Unit,
-    onOpenExternalDrive: (DriveCapacity) -> Unit
+    onOpenExternalDrive: (DriveCapacity) -> Unit,
+    onOpenInNewWindow: (rootUri: String, segments: List<String>) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -270,9 +287,19 @@ fun ExplorerWindow(
     var renameInput by remember { mutableStateOf("") }
     var deleteTargets by remember { mutableStateOf<List<SafFileItem>>(emptyList()) }
     var menuFor by remember { mutableStateOf<String?>(null) }
+    var largeIcons by remember { mutableStateOf(false) }
+    var showDetailsPane by remember { mutableStateOf(false) }
+    var tickMode by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var batchRenameItems by remember { mutableStateOf<List<SafFileItem>>(emptyList()) }
+    var dupGroups by remember { mutableStateOf<List<List<SafFileItem>>?>(null) }
+    var dupStatus by remember { mutableStateOf<String?>(null) }
+    var dupTicked by remember { mutableStateOf(setOf<String>()) }
+    var dupJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     LaunchedEffect(currentDoc?.uri, reloadKey) {
         selected = emptySet()
+        tickMode = false
         if (currentDoc == null) { items = emptyList(); return@LaunchedEffect }
         loading = true
         items = runCatching { fileRepository.listChildrenFromDocument(currentDoc) }.getOrDefault(emptyList())
@@ -294,6 +321,30 @@ fun ExplorerWindow(
         if (granted != null) go(ExplorerPlace(granted, emptyList())) else {
             go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
             pendingGrant = folder
+        }
+    }
+
+    fun toggle(key: String) { selected = if (key in selected) selected - key else selected + key }
+
+    fun findDuplicates() {
+        val root = currentDoc ?: return
+        dupGroups = null; dupTicked = emptySet(); dupStatus = "Listing files…"
+        dupJob = scope.launch {
+            try {
+                val files = fileRepository.listFilesRecursive(root)
+                val candidates = DuplicateFinder.sameSizeGroups(files).flatten()
+                val hashed = mutableListOf<Pair<SafFileItem, String>>()
+                candidates.forEachIndexed { i, f ->
+                    dupStatus = "Comparing contents… ${i + 1} of ${candidates.size} (${files.size} files in all)"
+                    fileRepository.sha256Of(f.uri)?.let { hashed += f to it }
+                }
+                val groups = DuplicateFinder.groupByHash(hashed)
+                dupGroups = groups
+                dupTicked = groups.flatMap { it.drop(1) }.map { it.uri.toString() }.toSet()
+                dupStatus = if (groups.isEmpty()) "No duplicates found in ${files.size} files." else null
+            } catch (_: CancellationException) {
+                dupStatus = null
+            }
         }
     }
 
@@ -384,6 +435,21 @@ fun ExplorerWindow(
                         }
                     }
                 }
+                Box {
+                    ToolbarButton(Icons.Default.MoreHoriz, "More", enabled = currentDoc != null, showLabel = false) { showMoreMenu = true }
+                    DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                        DropdownMenuItem(text = { Text("Select all") }, onClick = { showMoreMenu = false; selected = shown.map { it.uri.toString() }.toSet() })
+                        DropdownMenuItem(text = { Text("Select none") }, onClick = { showMoreMenu = false; selected = emptySet() })
+                        DropdownMenuItem(text = { Text(if (tickMode) "Stop ticking items" else "Tick items one by one") },
+                            onClick = { showMoreMenu = false; tickMode = !tickMode })
+                        HorizontalDivider()
+                        DropdownMenuItem(text = { Text("Batch rename…") }, enabled = selectedItems.isNotEmpty(),
+                            onClick = { showMoreMenu = false; batchRenameItems = selectedItems })
+                        DropdownMenuItem(text = { Text("Find duplicate files here…") }, onClick = { showMoreMenu = false; findDuplicates() })
+                        DropdownMenuItem(text = { Text("Open in new window") }, onClick = { showMoreMenu = false; onOpenInNewWindow(place.rootUri, place.segments) })
+                    }
+                }
+                if (!narrow) ToolbarButton(Icons.Outlined.Info, "Details", enabled = !isThisPc, showLabel = true) { showDetailsPane = !showDetailsPane }
                 IconButton(onClick = { reloadKey++ }, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh", modifier = Modifier.size(18.dp))
                 }
@@ -556,18 +622,70 @@ fun ExplorerWindow(
                             TextButton(onClick = { onRequestFolderGrant(null) }) { Text("Choose folder…") }
                         }
                     } else {
+                        Row(Modifier.fillMaxSize()) {
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                        // Shared tap rules: tap selects (or ticks in tick mode), tap again / double-tap opens,
+                        // Ctrl+click adds to the selection, long-press or right-click opens the menu.
+                        fun Modifier.itemGestures(item: SafFileItem, key: String, isSel: Boolean): Modifier = this
+                            .pointerInput(key, isSel) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
+                                            e.changes.forEach { it.consume() }
+                                            if (!isSel) selected = setOf(key)
+                                            menuFor = key
+                                        } else if (e.type == PointerEventType.Press && e.keyboardModifiers.isCtrlPressed) {
+                                            e.changes.forEach { it.consume() }
+                                            toggle(key)
+                                        }
+                                    }
+                                }
+                            }
+                            .combinedClickable(
+                                onClick = {
+                                    when {
+                                        tickMode -> toggle(key)
+                                        isSel && selected.size == 1 -> open(item)
+                                        else -> selected = setOf(key)
+                                    }
+                                },
+                                onDoubleClick = { if (tickMode) toggle(key) else open(item) },
+                                onLongClick = { if (!isSel) selected = if (tickMode) selected + key else setOf(key); menuFor = key }
+                            )
+
+                        @Composable
+                        fun ItemMenu(item: SafFileItem, key: String, isSel: Boolean) {
+                            DropdownMenu(expanded = menuFor == key, onDismissRequest = { menuFor = null }) {
+                                val targets = if (isSel) selectedItems.ifEmpty { listOf(item) } else listOf(item)
+                                DropdownMenuItem(text = { Text("Open") }, onClick = { menuFor = null; open(item) })
+                                if (item.isDirectory) DropdownMenuItem(text = { Text("Open in new window") }, onClick = {
+                                    menuFor = null; onOpenInNewWindow(place.rootUri, place.segments + item.name)
+                                })
+                                DropdownMenuItem(text = { Text("Cut") }, onClick = { menuFor = null; clipboard = targets to true })
+                                DropdownMenuItem(text = { Text("Copy") }, onClick = { menuFor = null; clipboard = targets to false })
+                                if (targets.size == 1) DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renameTarget = item; renameInput = item.name })
+                                else DropdownMenuItem(text = { Text("Batch rename ${targets.size} items…") }, onClick = { menuFor = null; batchRenameItems = targets })
+                                DropdownMenuItem(text = { Text("Delete") }, onClick = { menuFor = null; deleteTargets = targets })
+                                if (!narrow) DropdownMenuItem(text = { Text("Properties") }, onClick = { menuFor = null; showDetailsPane = true })
+                            }
+                        }
+
+                        if (!largeIcons) {
                         // Column headers (click to sort, again to reverse)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             fun header(field: ExplorerSortField) { if (sortField == field) sortAsc = !sortAsc else { sortField = field; sortAsc = true } }
+                            if (tickMode) Spacer(Modifier.width(32.dp))
                             HeaderCell("Name", sortField == ExplorerSortField.NAME, sortAsc, Modifier.weight(1f)) { header(ExplorerSortField.NAME) }
                             HeaderCell("Date modified", sortField == ExplorerSortField.DATE, sortAsc, Modifier.width(if (narrow) 112.dp else 150.dp)) { header(ExplorerSortField.DATE) }
-                            if (showType) HeaderCell("Type", sortField == ExplorerSortField.TYPE, sortAsc, Modifier.width(130.dp)) { header(ExplorerSortField.TYPE) }
+                            if (showType && !showDetailsPane) HeaderCell("Type", sortField == ExplorerSortField.TYPE, sortAsc, Modifier.width(130.dp)) { header(ExplorerSortField.TYPE) }
                             HeaderCell("Size", sortField == ExplorerSortField.SIZE, sortAsc, Modifier.width(72.dp), alignEnd = true) { header(ExplorerSortField.SIZE) }
                         }
                         HorizontalDivider(Modifier.padding(horizontal = 8.dp))
+                        }
                         if (shown.isEmpty()) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
@@ -578,6 +696,37 @@ fun ExplorerWindow(
                                     },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        } else if (largeIcons) LazyVerticalGrid(
+                            columns = GridCells.Adaptive(116.dp),
+                            modifier = Modifier.fillMaxSize().padding(6.dp)
+                        ) {
+                            items(shown.size, key = { shown[it].uri.toString() }) { idx ->
+                                val item = shown[idx]
+                                val key = item.uri.toString()
+                                val isSel = key in selected
+                                Box {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .padding(4.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                                            .itemGestures(item, key, isSel)
+                                            .padding(6.dp)
+                                    ) {
+                                        Box {
+                                            ItemThumb(item, 84.dp)
+                                            if (tickMode) Icon(
+                                                if (isSel) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank, contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp).align(Alignment.TopStart)
+                                            )
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(item.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                                    }
+                                    ItemMenu(item, key, isSel)
+                                }
                             }
                         } else LazyColumn(Modifier.fillMaxSize()) {
                             items(shown, key = { it.uri.toString() }) { item ->
@@ -591,51 +740,40 @@ fun ExplorerWindow(
                                             .padding(horizontal = 6.dp, vertical = 1.dp)
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
-                                            .pointerInput(key) {
-                                                awaitPointerEventScope {
-                                                    while (true) {
-                                                        val e = awaitPointerEvent(PointerEventPass.Initial)
-                                                        if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
-                                                            e.changes.forEach { it.consume() }
-                                                            if (!isSel) selected = setOf(key)
-                                                            menuFor = key
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            .combinedClickable(
-                                                onClick = { if (isSel && selected.size == 1) open(item) else selected = setOf(key) },
-                                                onDoubleClick = { open(item) },
-                                                onLongClick = { if (!isSel) selected = setOf(key); menuFor = key }
-                                            )
+                                            .itemGestures(item, key, isSel)
                                             .padding(horizontal = 6.dp, vertical = 7.dp)
                                     ) {
+                                        if (tickMode) Checkbox(checked = isSel, onCheckedChange = { toggle(key) }, modifier = Modifier.size(32.dp))
                                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                            val (ic, tint) = iconFor(item)
-                                            Icon(ic, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                                            ItemThumb(item, 22.dp)
                                             Spacer(Modifier.width(10.dp))
                                             Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                         Text(ExplorerPolicy.formatDate(item.lastModified), style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                                             modifier = Modifier.width(if (narrow) 112.dp else 150.dp))
-                                        if (showType) Text(ExplorerPolicy.typeOf(item), style = MaterialTheme.typography.bodySmall,
+                                        if (showType && !showDetailsPane) Text(ExplorerPolicy.typeOf(item), style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.width(130.dp))
                                         Text(ExplorerPolicy.formatSize(item), style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
                                             modifier = Modifier.width(72.dp))
                                     }
-                                    DropdownMenu(expanded = menuFor == key, onDismissRequest = { menuFor = null }) {
-                                        val targets = if (isSel) selectedItems.ifEmpty { listOf(item) } else listOf(item)
-                                        DropdownMenuItem(text = { Text("Open") }, onClick = { menuFor = null; open(item) })
-                                        DropdownMenuItem(text = { Text("Cut") }, onClick = { menuFor = null; clipboard = targets to true })
-                                        DropdownMenuItem(text = { Text("Copy") }, onClick = { menuFor = null; clipboard = targets to false })
-                                        if (targets.size == 1) DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renameTarget = item; renameInput = item.name })
-                                        DropdownMenuItem(text = { Text("Delete") }, onClick = { menuFor = null; deleteTargets = targets })
-                                    }
+                                    ItemMenu(item, key, isSel)
                                 }
                             }
+                        }
+                        }
+                        if (showDetailsPane && !narrow) {
+                            VerticalDivider()
+                            DetailsPane(
+                                selection = selectedItems,
+                                folderName = place.segments.lastOrNull() ?: rootLabel,
+                                folderItemCount = items.size,
+                                location = (listOf("This PC", rootLabel) + place.segments).joinToString(" › "),
+                                onClose = { showDetailsPane = false }
+                            )
+                        }
                         }
                     }
                 }
@@ -661,18 +799,89 @@ fun ExplorerWindow(
                     TextButton(onClick = { transferJob?.cancel() }) { Text("Cancel") }
                 } else {
                     Text(
-                        if (isThisPc) "This PC" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
+                        modifier = Modifier.weight(1f),
+                        text = if (isThisPc) "This PC" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
                             (if (selected.isNotEmpty()) "    ${selected.size} selected" else "") +
                             (clipboard?.let { "    ${it.first.size} on clipboard (${if (it.second) "cut" else "copy"})" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    // View switch, bottom right like Windows: Details / Large icons
+                    ViewSwitchButton(Icons.AutoMirrored.Filled.ViewList, "Details view", !largeIcons) { largeIcons = false }
+                    ViewSwitchButton(Icons.Default.GridView, "Large icons view", largeIcons) { largeIcons = true }
                 }
             }
         }
     }
 
     // ── Dialogs
+    if (batchRenameItems.isNotEmpty()) {
+        val targets = batchRenameItems
+        BatchRenameDialog(
+            names = targets.map { it.name },
+            otherNames = items.map { it.name },
+            onDismiss = { batchRenameItems = emptyList() },
+            onApply = { plan ->
+                batchRenameItems = emptyList()
+                scope.launch {
+                    // Two steps (old → temporary → new) so swapped names never collide.
+                    val changing = plan.withIndex().filter { it.value.status == RenameStatus.OK }
+                    val temp = mutableListOf<Triple<android.net.Uri, String, String>>() // temp uri, old name, new name
+                    var failed = 0
+                    for ((i, row) in changing) {
+                        val t = fileRepository.renameDocument(targets[i].uri, ".fdren_${i}_${System.currentTimeMillis() % 100000}")
+                        if (t == null) failed++ else temp += Triple(t, row.oldName, row.newName)
+                    }
+                    var done = 0
+                    for ((uri, old, new) in temp) {
+                        if (fileRepository.renameDocument(uri, new) != null) done++
+                        else { failed++; fileRepository.renameDocument(uri, old) }
+                    }
+                    onStatusMessage(if (failed == 0) "Renamed $done item(s)." else "Renamed $done item(s); $failed couldn't be renamed and kept their names.")
+                    selected = emptySet()
+                    reloadKey++
+                }
+            }
+        )
+    }
+    if (dupStatus != null || dupGroups != null) {
+        val groups = dupGroups.orEmpty()
+        AlertDialog(
+            onDismissRequest = { dupJob?.cancel(); dupGroups = null; dupStatus = null },
+            title = { Text("Find duplicate files") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Files count as duplicates only when every byte is the same (checked with SHA-256), whatever their names. " +
+                            "The oldest copy is kept unticked. Nothing is removed unless you choose it.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    dupStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium); if (dupGroups == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp)) }
+                    groups.forEach { g ->
+                        Text("${g.size} copies · ${ExplorerPolicy.formatSize(g.first())} each", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 10.dp))
+                        g.forEach { f ->
+                            val k = f.uri.toString()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = k in dupTicked, onCheckedChange = { dupTicked = if (it) dupTicked + k else dupTicked - k })
+                                Column {
+                                    Text(f.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(ExplorerPolicy.formatDate(f.lastModified), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (groups.isNotEmpty()) TextButton(enabled = dupTicked.isNotEmpty(), onClick = {
+                    deleteTargets = groups.flatten().filter { it.uri.toString() in dupTicked }
+                    dupGroups = null; dupStatus = null
+                }) { Text("Delete ticked (${dupTicked.size})", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { dupJob?.cancel(); dupGroups = null; dupStatus = null }) { Text("Close") } }
+        )
+    }
     newItemDialog?.let { isFolder ->
         AlertDialog(
             onDismissRequest = { newItemDialog = null },
@@ -735,6 +944,140 @@ fun ExplorerWindow(
 }
 
 private val FolderYellow = Color(0xFFF2C14E)
+
+private fun hasThumbnail(item: SafFileItem): Boolean = !item.isDirectory &&
+    (item.mimeType.startsWith("image/") || item.mimeType.startsWith("video/") ||
+        item.name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "heic", "gif", "mp4", "mkv", "mov"))
+
+/** Photo/video thumbnail from Android (works for phone, USB and most cloud folders), else the file-type icon. */
+@Composable
+private fun ItemThumb(item: SafFileItem, size: Dp) {
+    val context = LocalContext.current
+    var bmp by remember(item.uri) { mutableStateOf<ImageBitmap?>(null) }
+    if (hasThumbnail(item)) LaunchedEffect(item.uri, size) {
+        val px = (size.value * context.resources.displayMetrics.density).toInt().coerceIn(48, 384)
+        bmp = withContext(Dispatchers.IO) {
+            runCatching { context.contentResolver.loadThumbnail(item.uri, android.util.Size(px, px), null).asImageBitmap() }.getOrNull()
+        }
+    }
+    val b = bmp
+    if (b != null) Image(b, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))
+    else {
+        val (ic, tint) = iconFor(item)
+        Icon(ic, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+    }
+}
+
+@Composable
+private fun ViewSwitchButton(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+            .semantics { contentDescription = label }
+            .clickable(onClick = onClick)
+    ) { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) }
+}
+
+/** Windows' Details pane: preview and properties of the selection. */
+@Composable
+private fun DetailsPane(selection: List<SafFileItem>, folderName: String, folderItemCount: Int, location: String, onClose: () -> Unit) {
+    Column(Modifier.width(260.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Details", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClose) { Text("Hide") }
+        }
+        Spacer(Modifier.height(8.dp))
+        when (selection.size) {
+            0 -> {
+                Icon(Icons.Default.Folder, contentDescription = null, tint = FolderYellow, modifier = Modifier.size(96.dp).align(Alignment.CenterHorizontally))
+                Text(folderName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                DetailRow("Items", "$folderItemCount")
+                DetailRow("Location", location)
+            }
+            1 -> {
+                val item = selection.first()
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ItemThumb(item, 180.dp) }
+                Text(item.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                DetailRow("Type", ExplorerPolicy.typeOf(item))
+                if (!item.isDirectory) DetailRow("Size", ExplorerPolicy.formatSize(item) + " (" + "%,d".format(item.sizeBytes) + " bytes)")
+                DetailRow("Date modified", ExplorerPolicy.formatDate(item.lastModified))
+                DetailRow("Location", location)
+            }
+            else -> {
+                Icon(Icons.Default.InsertDriveFile, contentDescription = null, tint = Color(0xFFB0BEC5), modifier = Modifier.size(96.dp).align(Alignment.CenterHorizontally))
+                Text("${selection.size} items selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                val files = selection.filter { !it.isDirectory }
+                DetailRow("Total size", ExplorerPolicy.formatSize(SafFileItem(selection.first().uri, "", false, "", files.sumOf { it.sizeBytes }, 0)))
+                DetailRow("Folders", "${selection.size - files.size}")
+                DetailRow("Location", location)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Column(Modifier.padding(top = 8.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Batch rename dialog (FoldFiles rules): new base name, find/replace, prefix, suffix, numbering; live preview. */
+@Composable
+private fun BatchRenameDialog(names: List<String>, otherNames: List<String>, onDismiss: () -> Unit, onApply: (List<PlannedRename>) -> Unit) {
+    var rules by remember { mutableStateOf(BatchRenameRules(numbering = names.size > 1)) }
+    val plan = remember(rules, names, otherNames) { BatchRenamePlanner.plan(names, otherNames, rules) }
+    val problems = plan.count { it.status == RenameStatus.INVALID || it.status == RenameStatus.CLASH }
+    val changing = plan.count { it.status == RenameStatus.OK }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename ${names.size} item${if (names.size == 1) "" else "s"}") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                OutlinedTextField(rules.base, { rules = rules.copy(base = it) }, label = { Text("New name (empty = keep each name)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(rules.find, { rules = rules.copy(find = it) }, label = { Text("Find") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(rules.replace, { rules = rules.copy(replace = it) }, label = { Text("Replace with") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(rules.prefix, { rules = rules.copy(prefix = it) }, label = { Text("Add before") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(rules.suffix, { rules = rules.copy(suffix = it) }, label = { Text("Add after") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(rules.numbering, { rules = rules.copy(numbering = it) })
+                    Text("Number them, starting at", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedTextField(rules.start.toString(), { v -> v.toIntOrNull()?.let { rules = rules.copy(start = it.coerceIn(0, 99999)) } },
+                        singleLine = true, modifier = Modifier.width(80.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(rules.keepExtension, { rules = rules.copy(keepExtension = it) })
+                    Text("Keep the extension (.pdf, .jpg…)", style = MaterialTheme.typography.bodySmall)
+                }
+                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                Text("Preview", style = MaterialTheme.typography.labelLarge)
+                plan.take(12).forEach { r ->
+                    Text(
+                        "${r.oldName}  →  ${r.newName}" + (r.reason?.let { "   ($it)" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        color = if (r.status == RenameStatus.OK || r.status == RenameStatus.SAME) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+                    )
+                }
+                if (plan.size > 12) Text("…and ${plan.size - 12} more", style = MaterialTheme.typography.labelSmall)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = problems == 0 && changing > 0, onClick = { onApply(plan) }) {
+                Text(if (problems > 0) "$problems problem${if (problems == 1) "" else "s"}" else "Rename $changing")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
 
 private fun iconFor(item: SafFileItem): Pair<ImageVector, Color> {
     if (item.isDirectory) return Icons.Default.Folder to FolderYellow

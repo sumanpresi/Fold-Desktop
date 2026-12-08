@@ -50,4 +50,26 @@ class ExplorerPolicyTest {
         assertEquals("Google Drive", list[2].name)
         assertEquals(false, list[2].installed)
     }
+
+    @Test fun batchRenameNumbersKeepsExtensionsAndFindsClashes() {
+        val r = com.folddesk.os.files.BatchRenamePlanner.plan(listOf("a.jpg", "b.JPG"), listOf("a.jpg", "b.JPG", "Trip 01.jpg"),
+            com.folddesk.os.files.BatchRenameRules(base = "Trip", numbering = true))
+        assertEquals("Trip 01.jpg", r[0].newName)
+        assertEquals(com.folddesk.os.files.RenameStatus.CLASH, r[0].status)
+        assertEquals("Trip 02.JPG", r[1].newName)
+        assertEquals(com.folddesk.os.files.RenameStatus.OK, r[1].status)
+        // swapping names inside the batch is allowed
+        val swap = com.folddesk.os.files.BatchRenamePlanner.plan(listOf("x.txt"), listOf("x.txt"),
+            com.folddesk.os.files.BatchRenameRules(find = "x", replace = "y"))
+        assertEquals("y.txt", swap[0].newName)
+        val bad = com.folddesk.os.files.BatchRenamePlanner.plan(listOf("x.txt"), emptyList(), com.folddesk.os.files.BatchRenameRules(prefix = "a/"))
+        assertEquals(com.folddesk.os.files.RenameStatus.INVALID, bad[0].status)
+    }
+
+    @Test fun duplicatesNeedSameSizeAndHashOldestFirst() {
+        val a = item("a.txt", size = 5, date = 2); val b = item("b.txt", size = 5, date = 1); val c = item("c.txt", size = 7)
+        assertEquals(1, com.folddesk.os.files.DuplicateFinder.sameSizeGroups(listOf(a, b, c)).size)
+        val g = com.folddesk.os.files.DuplicateFinder.groupByHash(listOf(a to "h", b to "h", c to "z"))
+        assertEquals(listOf("b.txt", "a.txt"), g.single().map { it.name })
+    }
 }
