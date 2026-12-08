@@ -745,7 +745,12 @@ fun DesktopShellScreen(
                                         viewModel.openWindow(InternalAppType.FILE_MANAGER,
                                             payload = com.folddesk.os.windowmanager.WindowPayload(leftRootUri = root, leftPanePath = segs))
                                     },
-                                    onOpenRecycleBin = { viewModel.openRecycleBin() }
+                                    onOpenRecycleBin = { viewModel.openRecycleBin() },
+                                    appsThatOpen = { viewModel.integrationManager.appsThatOpen(it) },
+                                    onOpenInPopup = { uri, mime, pkg ->
+                                        val r = viewModel.integrationManager.openUriInApp(uri, mime, pkg, popup = true)
+                                        viewModel.pushNotification(r.message)
+                                    }
                                 )
                                 InternalAppType.DOCUMENT_VIEWER -> DocumentViewerWindow(
                                     payload = win.payload,

@@ -224,7 +224,11 @@ fun ExplorerWindow(
     onRequestFolderGrant: (Uri?) -> Unit,
     onOpenExternalDrive: (DriveCapacity) -> Unit,
     onOpenInNewWindow: (rootUri: String, segments: List<String>) -> Unit = { _, _ -> },
-    onOpenRecycleBin: () -> Unit = {}
+    onOpenRecycleBin: () -> Unit = {},
+    /** Android apps that can open a MIME type: (package, label). */
+    appsThatOpen: (String) -> List<Pair<String, String>> = { emptyList() },
+    /** Opens the file in that Android app as a pop-up window. */
+    onOpenInPopup: (Uri, String, String) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -297,6 +301,7 @@ fun ExplorerWindow(
     var renameInput by remember { mutableStateOf("") }
     var deleteTargets by remember { mutableStateOf<List<SafFileItem>>(emptyList()) }
     var menuFor by remember { mutableStateOf<String?>(null) }
+    var popupChooserFor by remember { mutableStateOf<SafFileItem?>(null) }
     var largeIcons by remember { mutableStateOf(false) }
     var showDetailsPane by remember { mutableStateOf(false) }
     var tickMode by remember { mutableStateOf(false) }
@@ -685,6 +690,7 @@ fun ExplorerWindow(
                             DropdownMenu(expanded = menuFor == key, onDismissRequest = { menuFor = null }) {
                                 val targets = if (isSel) selectedItems.ifEmpty { listOf(item) } else listOf(item)
                                 DropdownMenuItem(text = { Text("Open") }, onClick = { menuFor = null; open(item) })
+                                if (!item.isDirectory) DropdownMenuItem(text = { Text("Open in pop-up window…") }, onClick = { menuFor = null; popupChooserFor = item })
                                 if (item.isDirectory) DropdownMenuItem(text = { Text("Open in new window") }, onClick = {
                                     menuFor = null; onOpenInNewWindow(place.rootUri, place.segments + item.name)
                                 })
@@ -841,6 +847,37 @@ fun ExplorerWindow(
     }
 
     // ── Dialogs
+    popupChooserFor?.let { file ->
+        val mime = file.mimeType.ifBlank {
+            android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.name.substringAfterLast('.', "").lowercase()) ?: "*/*"
+        }
+        val apps = remember(file) { appsThatOpen(mime) }
+        AlertDialog(
+            onDismissRequest = { popupChooserFor = null },
+            title = { Text("Open in pop-up window") },
+            text = {
+                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    Text(file.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(6.dp))
+                    if (apps.isEmpty()) Text("No installed app can open this type of file.", style = MaterialTheme.typography.bodyMedium)
+                    apps.forEach { (pkg, label) ->
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { popupChooserFor = null; onOpenInPopup(file.uri, mime, pkg) }
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { popupChooserFor = null }) { Text("Cancel") } }
+        )
+    }
     if (batchRenameItems.isNotEmpty()) {
         val targets = batchRenameItems
         BatchRenameDialog(
