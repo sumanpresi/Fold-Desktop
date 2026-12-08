@@ -43,7 +43,9 @@ data class DesktopPreferences(
     /** Built-in desktops the user deleted (built-ins are re-seeded on start, so they are hidden instead). */
     val hiddenDesktopsCsv: String = "",
     /** User's desktop order (workspace ids). Desktops not listed keep their default order after these. */
-    val desktopOrderCsv: String = ""
+    val desktopOrderCsv: String = "",
+    /** City for the taskbar weather (Windows 11 styles). Empty = not set. */
+    val weatherCity: String = ""
 )
 
 class PreferencesStore(private val context: Context) {
@@ -70,6 +72,7 @@ class PreferencesStore(private val context: Context) {
         val SHELL_STYLE = stringPreferencesKey("shell_style")
         val HIDDEN_DESKTOPS = stringPreferencesKey("hidden_desktops")
         val DESKTOP_ORDER = stringPreferencesKey("desktop_order")
+        val WEATHER_CITY = stringPreferencesKey("weather_city")
     }
 
     val preferencesFlow: Flow<DesktopPreferences> = context.dataStore.data.map { prefs ->
@@ -101,7 +104,8 @@ class PreferencesStore(private val context: Context) {
             desktopIconPositionsRaw = prefs[Keys.DESKTOP_ICON_POSITIONS] ?: "",
             shellStyle = prefs[Keys.SHELL_STYLE] ?: "folddesk",
             hiddenDesktopsCsv = prefs[Keys.HIDDEN_DESKTOPS] ?: "",
-            desktopOrderCsv = prefs[Keys.DESKTOP_ORDER] ?: ""
+            desktopOrderCsv = prefs[Keys.DESKTOP_ORDER] ?: "",
+            weatherCity = prefs[Keys.WEATHER_CITY] ?: ""
         )
     }
 
@@ -196,6 +200,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setHiddenDesktopsCsv(csv: String) {
         context.dataStore.edit { it[Keys.HIDDEN_DESKTOPS] = csv }
+    }
+
+    suspend fun setWeatherCity(city: String) {
+        context.dataStore.edit { it[Keys.WEATHER_CITY] = city.trim() }
     }
 
     suspend fun setDesktopOrderCsv(csv: String) {

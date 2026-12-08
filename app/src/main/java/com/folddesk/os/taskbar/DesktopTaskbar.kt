@@ -1,6 +1,15 @@
 package com.folddesk.os.taskbar
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Thunderstorm
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Umbrella
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.WbCloudy
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -165,8 +174,14 @@ fun DesktopTaskbar(
     runningApps: List<AppRef> = emptyList(),
     onPin: (AppRef) -> Unit = {},
     onForgetRunning: (AppRef) -> Unit = {},
-    onLaunchFullScreen: (AppRef) -> Unit = onLaunchPinned
+    onLaunchFullScreen: (AppRef) -> Unit = onLaunchPinned,
+    weather: com.folddesk.os.weather.WeatherInfo? = null,
+    onWeatherClick: () -> Unit = {},
+    onOpenSearch: () -> Unit = {}
 ) {
+    // Windows 11 look (Suman's screenshot): weather on the left, Start + "Search" pill, colourful icons,
+    // Wi-Fi / volume / battery and a two-line clock on the right.
+    val win11Look = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
     val runningKeys = runningApps.map { it.key }.toSet()
     val unpinnedRunning = runningApps.filter { r -> pinnedApps.none { it.key == r.key } }
     val compact = formFactor == ScreenFormFactor.COVER_COMPACT || availableWidthDp < 540f
@@ -244,6 +259,9 @@ fun DesktopTaskbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
         ) {
+            if (win11Look) {
+                WeatherChip(weather = weather, compact = compact, onClick = onWeatherClick)
+            }
             // Start always sits at the far left (Suman's choice), so pinned apps get the rest of the bar.
             // Start button: filled accent pill, as in the design prototype.
             val win11Start = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
@@ -307,6 +325,9 @@ fun DesktopTaskbar(
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.weight(1f)
                 )
+            }
+            if (win11Look) {
+                SearchPill(compact = compact, onClick = onOpenSearch)
             }
             IconButton(onClick = onOpenTaskView, modifier = Modifier.size(iconBtnSize)) {
                 Icon(Icons.Default.FilterNone, contentDescription = "Task View", modifier = Modifier.size(17.dp))
@@ -394,7 +415,8 @@ fun DesktopTaskbar(
             if (centered && !pinDropHover) Spacer(Modifier.weight(1f))
 
             // Desktop switcher: arrows flip between desktops; the pill opens the desktop overview.
-            if (!compact) {
+            // (Hidden in the Windows 11 look; desktops are in Task View.)
+            if (!compact && !win11Look) {
                 IconButton(onClick = onPreviousDesktop, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Default.ChevronLeft, contentDescription = "Previous desktop", modifier = Modifier.size(16.dp))
                 }
@@ -427,7 +449,17 @@ fun DesktopTaskbar(
                     .clickable(onClick = onToggleNotificationPanel)
                     .padding(horizontal = 6.dp, vertical = if (isTouchMode) 8.dp else 4.dp)
             ) {
-                if (!compact) {
+                if (win11Look) {
+                    if (!compact) {
+                        Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(17.dp))
+                    }
+                    Text(
+                        "$batteryPct%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isCharging) FoldDeskSuccess else MaterialTheme.colorScheme.onSurface
+                    )
+                } else if (!compact) {
                     Icon(
                         imageVector = if (isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryFull,
                         contentDescription = null,
@@ -436,13 +468,13 @@ fun DesktopTaskbar(
                     )
                     Text("$batteryPct%", style = MaterialTheme.typography.labelMedium, color = FoldDeskSuccess)
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(timeLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    if (!compact) {
+                Column(horizontalAlignment = if (win11Look) Alignment.CenterHorizontally else Alignment.End) {
+                    Text(timeLabel, style = MaterialTheme.typography.labelLarge, fontWeight = if (win11Look) FontWeight.Normal else FontWeight.SemiBold)
+                    if (!compact || win11Look) {
                         Text(dateLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                BadgedBox(
+                if (!win11Look || notificationCount > 0) BadgedBox(
                     badge = {
                         if (notificationCount > 0) {
                             Badge(containerColor = MaterialTheme.colorScheme.primary) {
@@ -548,7 +580,8 @@ private fun PinnedTaskbarIcon(
                     onLongClickLabel = "Options for $label"
                 )
         ) {
-            AppRefIcon(ref, installedApps, size * 0.6f)
+            val win11Icons = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
+            AppRefIcon(ref, installedApps, size * 0.6f, tint = if (win11Icons) com.folddesk.os.shell.win11TintFor(ref.key) else null)
         }
         if (running) {
             // Accent bar under open apps, as on a desktop taskbar.
@@ -669,6 +702,73 @@ private fun MoreAppsButton(
                     }
                 }
             }
+        }
+    }
+}
+
+
+/** Taskbar weather, Windows 11 style: icon, temperature and a short word. Tap to set or change the city. */
+@Composable
+private fun WeatherChip(weather: com.folddesk.os.weather.WeatherInfo?, compact: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .semantics { contentDescription = weather?.let { "Weather in ${it.city}: ${it.temperatureC} degrees, ${it.description}" } ?: "Set weather city" }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+    ) {
+        val code = weather?.code ?: -1
+        val (icon, tint) = when (code) {
+            0, 1 -> Icons.Default.WbSunny to androidx.compose.ui.graphics.Color(0xFFFFC83D)
+            2 -> Icons.Default.WbCloudy to androidx.compose.ui.graphics.Color(0xFFFFD36B)
+            3, 45, 48 -> Icons.Default.Cloud to androidx.compose.ui.graphics.Color(0xFFB8C4D6)
+            in 51..67, in 80..82 -> Icons.Default.Umbrella to androidx.compose.ui.graphics.Color(0xFF6CB8FF)
+            in 71..77, 85, 86 -> Icons.Default.AcUnit to androidx.compose.ui.graphics.Color(0xFFDDEBFF)
+            95, 96, 99 -> Icons.Default.Thunderstorm to androidx.compose.ui.graphics.Color(0xFFFFC83D)
+            else -> Icons.Default.WbCloudy to MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
+        if (!compact) {
+            Spacer(Modifier.width(6.dp))
+            Column {
+                Text(
+                    weather?.let { "${it.temperatureC}°C" } ?: "Weather",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    weather?.description ?: "Tap to set",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/** Windows 11-style "Search" pill on the taskbar; opens universal search. */
+@Composable
+private fun SearchPill(compact: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), RoundedCornerShape(50))
+            .semantics { contentDescription = "Search" }
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (compact) 9.dp else 14.dp, vertical = 8.dp)
+    ) {
+        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+        if (!compact) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Search",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.widthIn(min = 90.dp)
+            )
         }
     }
 }

@@ -94,6 +94,20 @@ class ShellScreenshotTest {
     }
 
     @Test
+    fun windows11DarkLook() {
+        settle()
+        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]
+        compose.runOnUiThread {
+            vm.setShellStyle("windows11")
+            vm.windows.value.forEach { vm.closeWindow(it.id) }
+        }
+        settle()
+        save("10_windows11_dark_look")
+        compose.onNodeWithText("This PC").assertExists()
+        compose.onNodeWithContentDescription("Search").assertExists()
+    }
+
+    @Test
     fun windows11LightStyle() {
         settle()
         val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[com.folddesk.os.shell.FoldDeskViewModel::class.java]

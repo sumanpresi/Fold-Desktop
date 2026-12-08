@@ -66,6 +66,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.WebAsset
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -230,12 +232,20 @@ fun DesktopShellScreen(
         )
     }
 
-    LaunchedEffect(Unit) {
-        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val dateFmt = SimpleDateFormat("dd MMM", Locale.getDefault())
+    val win11Shell = com.folddesk.os.ui.theme.isWin11Style(preferences.shellStyle)
+    val weather by viewModel.weather.collectAsState()
+    var showWeatherDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(win11Shell, preferences.weatherCity) {
+        if (win11Shell) viewModel.startWeatherUpdates(preferences.weatherCity)
+    }
+
+    LaunchedEffect(win11Shell) {
+        // Windows 11 look: "07:26 am" over "08-12-2026".
+        val timeFmt = SimpleDateFormat(if (win11Shell) "hh:mm a" else "HH:mm", Locale.getDefault())
+        val dateFmt = SimpleDateFormat(if (win11Shell) "dd-MM-yyyy" else "dd MMM", Locale.getDefault())
         while (true) {
             val now = Date()
-            timeLabel = timeFmt.format(now)
+            timeLabel = timeFmt.format(now).let { if (win11Shell) it.lowercase() else it }
             dateLabel = dateFmt.format(now)
             val batteryStatus = readBatteryInfo(context)
             batteryPct = batteryStatus.first
@@ -349,9 +359,10 @@ fun DesktopShellScreen(
                     }
                 }
         ) {
-            // Top Desktop Bar
+            // Top Desktop Bar (hidden in the Windows 11 look: search, theme and full screen move to the
+            // taskbar search pill, Settings and the desktop's long-press menu).
             val topBtnSize = if (isTouchMode) 36.dp else 32.dp
-            Surface(
+            if (!win11Shell) Surface(
                 tonalElevation = 4.dp,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
                 // A translucent colour is not a theme colour, so Surface could not pick a content colour and the
@@ -502,7 +513,8 @@ fun DesktopShellScreen(
                     val tileH = (preferences.shortcutIconSizeDp + 66).dp
                     val appByKey = desktopItems.associateBy { it.key }
                     val driveByKey = drives.associateBy { it.key }
-                    val iconKeys = desktopItems.map { it.key } + drives.map { it.key } + "add_app_tile"
+                    val systemIcons = if (win11Shell) listOf(THIS_PC_KEY, RECYCLE_BIN_KEY) else emptyList()
+                    val iconKeys = systemIcons + desktopItems.map { it.key } + drives.map { it.key } + "add_app_tile"
                     val savedPositions = remember(preferences.desktopIconPositionsRaw, preferences.activeWorkspaceId) {
                         viewModel.iconPositions(preferences.desktopIconPositionsRaw, preferences.activeWorkspaceId)
                     }
@@ -539,6 +551,20 @@ fun DesktopShellScreen(
                                     else viewModel.pinToTaskbar(ref)
                                 },
                                 onRemove = { viewModel.removeFromDesktop(ref) }
+                            )
+                            key == THIS_PC_KEY -> DesktopSystemTile(
+                                label = "This PC",
+                                icon = Icons.Default.Computer,
+                                tint = Color(0xFF8FD0FF),
+                                iconSizeDp = preferences.shortcutIconSizeDp,
+                                onOpen = { viewModel.openFolderApp() }
+                            )
+                            key == RECYCLE_BIN_KEY -> DesktopSystemTile(
+                                label = "Recycle Bin",
+                                icon = Icons.Outlined.Delete,
+                                tint = Color(0xFFD6DDE8),
+                                iconSizeDp = preferences.shortcutIconSizeDp,
+                                onOpen = { viewModel.openRecycleBin() }
                             )
                             drive != null -> DesktopDriveTile(
                                 label = drive.label,
@@ -603,6 +629,10 @@ fun DesktopShellScreen(
                     DropdownMenuItem(
                         text = { Text("Desktop Settings") },
                         onClick = { showDesktopContextMenu = false; viewModel.openWindow(InternalAppType.SETTINGS) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (preferences.immersiveMode) "Exit full screen" else "Full screen") },
+                        onClick = { showDesktopContextMenu = false; viewModel.setImmersiveMode(!preferences.immersiveMode) }
                     )
                 }
 
@@ -852,6 +882,14 @@ fun DesktopShellScreen(
                     )
                 }
 
+                if (showWeatherDialog) {
+                    WeatherCityDialog(
+                        current = preferences.weatherCity,
+                        onSave = { viewModel.setWeatherCity(it); showWeatherDialog = false },
+                        onDismiss = { showWeatherDialog = false }
+                    )
+                }
+
                 if (showSearch) {
                     UniversalSearchOverlay(
                         installedApps = installedApps,
@@ -1048,7 +1086,10 @@ fun DesktopShellScreen(
                         showTaskView = !showTaskView
                         showStartMenu = false
                     },
-                    centered = com.folddesk.os.ui.theme.isWin11Style(preferences.shellStyle),
+                    centered = false,
+                    weather = weather,
+                    onWeatherClick = { showWeatherDialog = true },
+                    onOpenSearch = { showSearch = true; showStartMenu = false },
                     windows = windows,
                     activeWindowId = viewModel.activeWindowId(),
                     totalPages = totalPages,
@@ -1338,7 +1379,7 @@ private fun TopBarButton(
 
 
 /** Colourful per-app tints for built-in tool icons in the Windows 11 styles (FoldDesk's own palette). */
-private fun win11TintFor(key: String): Color = when {
+internal fun win11TintFor(key: String): Color = when {
     key.contains("FILE", true) -> Color(0xFFF2B33D)
     key.contains("NOTE", true) -> Color(0xFF3B82F6)
     key.contains("BROWSER", true) || key.contains("WEB", true) -> Color(0xFF0EA5E9)
@@ -1351,3 +1392,47 @@ private fun win11TintFor(key: String): Color = when {
 private val pinnedNumberKeys = listOf(
     Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine
 )
+
+private const val THIS_PC_KEY = "sys:this_pc"
+private const val RECYCLE_BIN_KEY = "sys:recycle_bin"
+
+@Composable
+private fun DesktopSystemTile(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    iconSizeDp: Int,
+    onOpen: () -> Unit
+) {
+    DesktopTileFrame(label = label, iconSizeDp = iconSizeDp, onClick = onOpen, onLongClick = onOpen) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size((iconSizeDp * 0.95f).dp))
+    }
+}
+
+@Composable
+private fun WeatherCityDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var city by remember { mutableStateOf(current) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Weather on the taskbar") },
+        text = {
+            Column {
+                Text(
+                    "Type your city. FoldDesk gets the weather from Open-Meteo using only this city name, not your location.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(10.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = city,
+                    onValueChange = { city = it },
+                    singleLine = true,
+                    label = { Text("City, e.g. Kolkata") }
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { if (city.isNotBlank()) onSave(city) }) { Text("Save") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}

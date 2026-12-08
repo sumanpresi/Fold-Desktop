@@ -772,6 +772,44 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** Folder handler: built-in File Manager window, or the chosen Android file app. */
+    // Taskbar weather (Windows 11 styles). Refreshed every 30 minutes while FoldDesk is open.
+    private val _weather = MutableStateFlow<com.folddesk.os.weather.WeatherInfo?>(null)
+    val weather: StateFlow<com.folddesk.os.weather.WeatherInfo?> = _weather.asStateFlow()
+    private var weatherJob: kotlinx.coroutines.Job? = null
+
+    fun startWeatherUpdates(city: String) {
+        weatherJob?.cancel()
+        if (city.isBlank()) { _weather.value = null; return }
+        weatherJob = viewModelScope.launch {
+            while (true) {
+                com.folddesk.os.weather.WeatherRepository.fetch(city).onSuccess { _weather.value = it }
+                kotlinx.coroutines.delay(30 * 60 * 1000L)
+            }
+        }
+    }
+
+    fun setWeatherCity(city: String) = viewModelScope.launch {
+        val r = com.folddesk.os.weather.WeatherRepository.fetch(city)
+        r.onSuccess {
+            preferencesStore.setWeatherCity(city)
+            _weather.value = it
+            startWeatherUpdates(city)
+        }.onFailure { toast("Couldn't find weather for \"$city\". Check the spelling or the internet connection.") }
+    }
+
+    /** Recycle Bin: FoldDesk deletes permanently (Android has no shared bin), so open the phone's Files app, which has a Trash. */
+    fun openRecycleBin() {
+        val pm = getApplication<android.app.Application>().packageManager
+        val pkg = listOf("com.sec.android.app.myfiles", "com.google.android.apps.nbu.files")
+            .firstOrNull { pm.getLaunchIntentForPackage(it) != null }
+        if (pkg == null) {
+            toast("No Files app with a Trash was found on this phone.")
+        } else {
+            integrationManager.launchInstalledApp(pkg, ExternalLaunchMode.FREEFORM_POPUP_ATTEMPT)
+            toast("Opening ${integrationManager.appLabel(pkg)}: its Trash holds deleted files.")
+        }
+    }
+
     fun openWebSearch(query: String) {
         val url = "https://www.google.com/search?q=" + android.net.Uri.encode(query)
         pushNotification(integrationManager.openUrlInCustomTab(url).message)
