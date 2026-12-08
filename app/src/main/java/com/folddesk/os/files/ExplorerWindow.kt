@@ -240,7 +240,12 @@ fun ExplorerWindow(
     /** Opens the phone's gallery app as a pop-up window. */
     onOpenGallery: () -> Unit = {},
     /** Opens the Files app's own Trash (for files deleted outside FoldDesk). */
-    onOpenPhoneTrash: () -> Unit = {}
+    onOpenPhoneTrash: () -> Unit = {},
+    /** Google accounts connected directly (Google sign-in inside FoldDesk). */
+    driveAccounts: List<String> = emptyList(),
+    driveClient: com.folddesk.os.gdrive.GoogleDriveClient? = null,
+    onConnectGoogleDrive: () -> Unit = {},
+    onDisconnectGoogleDrive: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -275,7 +280,8 @@ fun ExplorerWindow(
     val isThisPc = place.rootUri == ExplorerPolicy.THIS_PC
     val isPhone = place.rootUri == ExplorerPolicy.PHONE
     val isRecycle = place.rootUri == ExplorerPolicy.RECYCLE
-    val isVirtual = place.rootUri.startsWith("folddesk:")
+    val driveEmail = DrivePlaces.emailOf(place.rootUri)
+    val isVirtual = place.rootUri.startsWith("folddesk:") || driveEmail != null
     val recycleBin = remember { RecycleBin(context.applicationContext) }
     val rootDoc = remember(place.rootUri) { if (isVirtual) null else runCatching { DocumentFile.fromTreeUri(context, Uri.parse(place.rootUri)) }.getOrNull() }
     val isPicturesRoot = ExplorerPolicy.grantedTreeFor("primary:Pictures", listOf(place.rootUri)) != null ||
@@ -542,7 +548,14 @@ fun ExplorerWindow(
                 ) {
                     Icon(Icons.Default.Laptop, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                     Crumb("This PC") { go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList())) }
-                    if (isPhone || isRecycle) {
+                    if (driveEmail != null) {
+                        CrumbSep()
+                        Crumb("Google Drive ($driveEmail)") { go(place.copy(segments = emptyList())) }
+                        place.segments.forEachIndexed { i, seg ->
+                            CrumbSep()
+                            Crumb(DrivePlaces.nameOf(seg)) { go(place.copy(segments = place.segments.take(i + 1))) }
+                        }
+                    } else if (isPhone || isRecycle) {
                         CrumbSep()
                         Crumb(if (isPhone) "Phone storage" else "Recycle bin") {}
                     } else if (!isThisPc) {
@@ -637,6 +650,29 @@ fun ExplorerWindow(
                     // Cloud storage, like OneDrive / Google Drive in the PC's navigation pane
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     if (!narrow) NavHeader("Cloud storage", Icons.Default.Cloud)
+                    // Google Drive signed in directly (each account separately; long-press: Disconnect)
+                    if (driveClient != null) {
+                        NavItem(Icons.Default.Cloud, Color(0xFF34A853), "Google Drive", narrow, false) {
+                            driveAccounts.firstOrNull()?.let { go(ExplorerPlace(DrivePlaces.rootFor(it), emptyList())) } ?: onConnectGoogleDrive()
+                        }
+                        driveAccounts.forEach { email ->
+                            LocationNavItem(
+                                icon = Icons.Default.Cloud, tint = Color(0xFF4285F4),
+                                label = email, iconOnly = narrow,
+                                selected = driveEmail == email,
+                                onOpen = { go(ExplorerPlace(DrivePlaces.rootFor(email), emptyList())) },
+                                onDisconnect = {
+                                    if (driveEmail == email) go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
+                                    onDisconnectGoogleDrive(email)
+                                },
+                                disconnectLabel = "Disconnect (sign out of File Explorer)"
+                            )
+                        }
+                        if (!narrow) NavItem(Icons.Default.Add, MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (driveAccounts.isEmpty()) "Sign in to Google Drive…" else "Add another Google account", narrow, false, indent = true) {
+                            onConnectGoogleDrive()
+                        }
+                    }
                     cloudProviders.filter { it.installed }.forEach { p ->
                         val locs = cloudLocations.filter { it.providerPackage == p.packageName }
                         NavItem(Icons.Default.Cloud, Color(p.brandColor), p.name, narrow, false) { openCloud(p) }
@@ -713,6 +749,16 @@ fun ExplorerWindow(
                             onOpen = { go(ExplorerPlace(it, emptyList())) },
                             onAdd = { onRequestFolderGrant(DocumentsContract.buildDocumentUri(ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY, ExplorerPolicy.PRIMARY_ROOT_DOC_ID)) },
                             onDisconnect = { onReleaseLocation(it) }
+                        )
+                    } else if (driveEmail != null && driveClient != null) {
+                        DriveFolderView(
+                            email = driveEmail,
+                            segments = place.segments,
+                            client = driveClient,
+                            onOpenFolder = { f -> go(place.copy(segments = place.segments + DrivePlaces.segment(f))) },
+                            onOpenFile = onOpenFile,
+                            onReconnect = onConnectGoogleDrive,
+                            onStatusMessage = onStatusMessage
                         )
                     } else if (isRecycle) {
                         RecycleBinView(
@@ -916,7 +962,7 @@ fun ExplorerWindow(
                 } else {
                     Text(
                         modifier = Modifier.weight(1f),
-                        text = if (isThisPc) "This PC" else if (isPhone) "Phone storage" else if (isRecycle) "Recycle bin" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
+                        text = if (driveEmail != null) "Google Drive" else if (isThisPc) "This PC" else if (isPhone) "Phone storage" else if (isRecycle) "Recycle bin" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
                             (if (selected.isNotEmpty()) "    ${selected.size} selected" else "") +
                             (clipboard?.let { "    ${it.first.size} on clipboard (${if (it.second) "cut" else "copy"})" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
@@ -1113,7 +1159,7 @@ fun ExplorerWindow(
     }
 }
 
-private val FolderYellow = Color(0xFFF2C14E)
+internal val FolderYellow = Color(0xFFF2C14E)
 
 private fun formatGb(bytes: Long): String = "%.1f GB".format(bytes / (1024.0 * 1024 * 1024))
 
@@ -1251,7 +1297,7 @@ private fun BatchRenameDialog(names: List<String>, otherNames: List<String>, onD
     )
 }
 
-private fun iconFor(item: SafFileItem): Pair<ImageVector, Color> {
+internal fun iconFor(item: SafFileItem): Pair<ImageVector, Color> {
     if (item.isDirectory) return Icons.Default.Folder to FolderYellow
     return when (item.name.substringAfterLast('.', "").lowercase()) {
         "pdf" -> Icons.Default.PictureAsPdf to Color(0xFFE5534B)

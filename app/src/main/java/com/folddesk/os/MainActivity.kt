@@ -50,6 +50,58 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Google Drive: pick a Google account on the phone, then Google's consent screen (once per account).
+    private var pendingDriveEmail: String? = null
+    private val chooseGoogleAccountLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { r ->
+        val email = r.data?.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME)
+        if (email != null) authorizeGoogleDrive(email)
+    }
+    private val driveConsentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { r ->
+        val email = pendingDriveEmail ?: return@registerForActivityResult
+        val result = runCatching {
+            com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(r.data)
+        }.getOrNull()
+        val token = result?.accessToken
+        if (token != null) googleDriveConnected(email, token)
+        else viewModel.pushNotification("Google Drive wasn't connected for $email (the sign-in was cancelled or refused).")
+    }
+
+    fun connectGoogleDrive() {
+        runCatching {
+            chooseGoogleAccountLauncher.launch(
+                android.accounts.AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), null, null, null, null)
+            )
+        }.onFailure { viewModel.pushNotification("Couldn't open the Google account picker: ${it.message}") }
+    }
+
+    private fun authorizeGoogleDrive(email: String) {
+        pendingDriveEmail = email
+        com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this)
+            .authorize(viewModel.driveClient.request(email))
+            .addOnSuccessListener { res ->
+                val pi = res.pendingIntent
+                if (res.hasResolution() && pi != null) {
+                    runCatching { driveConsentLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build()) }
+                } else res.accessToken?.let { googleDriveConnected(email, it) }
+            }
+            .addOnFailureListener { e ->
+                viewModel.pushNotification(
+                    "Google sign-in failed for $email: ${e.message}. If it says DEVELOPER_ERROR (10), FoldDesk still needs to be " +
+                        "added as an Android app in Google Cloud (package com.folddesk.os with FoldDesk's SHA-1)."
+                )
+            }
+    }
+
+    private fun googleDriveConnected(email: String, token: String) {
+        viewModel.driveClient.remember(email, token)
+        com.folddesk.os.gdrive.DriveAccounts.add(this, email)
+        viewModel.pushNotification("Google Drive connected: $email. It's under Cloud storage in File Explorer.")
+    }
+
     // Adds another storage location for the File Manager's location menu (does not change the main folder).
     private val addLocationLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -184,6 +236,7 @@ class MainActivity : ComponentActivity() {
                     onRequestDriveAccess = { intent -> runCatching { driveAccessLauncher.launch(intent) } },
                     onRequestAddLocation = { addLocationLauncher.launch(null) },
                     onRequestFolderGrant = { uri -> runCatching { addLocationLauncher.launch(uri) } },
+                    onConnectGoogleDrive = { connectGoogleDrive() },
                     onExportBackup = {
                         val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
                         exportBackupLauncher.launch("FoldDesk-backup-$stamp.zip")

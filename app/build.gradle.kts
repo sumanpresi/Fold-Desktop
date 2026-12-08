@@ -26,7 +26,7 @@ android {
         targetSdk = 35
         // CI passes its run number so every APK is a newer version than the last.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
-        versionName = "1.16.0"
+        versionName = "1.17.0"
         buildConfigField("String", "BUILD_LABEL", "\"build ${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -153,6 +153,10 @@ dependencies {
     // Serialization & Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // Google Drive in File Explorer: Google's on-device sign-in (Identity Services) + coroutine await
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
 
     // Unit testing
     testImplementation("junit:junit:4.13.2")

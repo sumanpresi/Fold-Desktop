@@ -798,6 +798,17 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** Recycle Bin: FoldDesk deletes permanently (Android has no shared bin), so open the phone's Files app, which has a Trash. */
+    /** Google Drive for File Explorer (accounts are loaded from FoldDesk's private storage). */
+    val driveClient = com.folddesk.os.gdrive.GoogleDriveClient(getApplication<android.app.Application>().also {
+        com.folddesk.os.gdrive.DriveAccounts.load(it)
+    })
+
+    fun disconnectGoogleDrive(email: String) {
+        driveClient.forget(email)
+        com.folddesk.os.gdrive.DriveAccounts.remove(getApplication(), email)
+        pushNotification("Disconnected Google Drive $email from File Explorer.")
+    }
+
     /** Desktop Recycle Bin: FoldDesk's own Recycle bin in File Explorer (restore / empty). */
     fun openRecycleBin() {
         openWindow(InternalAppType.FILE_MANAGER, customTitle = "Recycle Bin",

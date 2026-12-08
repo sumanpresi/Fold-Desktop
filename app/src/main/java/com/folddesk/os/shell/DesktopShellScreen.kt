@@ -168,6 +168,7 @@ fun DesktopShellScreen(
     onRequestDriveAccess: (android.content.Intent) -> Unit = {},
     onRequestAddLocation: () -> Unit = {},
     onRequestFolderGrant: (android.net.Uri?) -> Unit = { onRequestAddLocation() },
+    onConnectGoogleDrive: () -> Unit = {},
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {}
 ) {
@@ -192,6 +193,7 @@ fun DesktopShellScreen(
     var showStartMenu by remember { mutableStateOf(false) }
     var showNotifications by remember { mutableStateOf(false) }
     var showQuickSettings by remember { mutableStateOf(false) }
+    val driveAccounts by com.folddesk.os.gdrive.DriveAccounts.accounts.collectAsState()
     val systemStatus = com.folddesk.os.system.rememberSystemStatus()
     val phoneNotifications by com.folddesk.os.system.PhoneNotificationListener.items.collectAsState()
     var showDesktopContextMenu by remember { mutableStateOf(false) }
@@ -746,6 +748,10 @@ fun DesktopShellScreen(
                                             payload = com.folddesk.os.windowmanager.WindowPayload(leftRootUri = root, leftPanePath = segs))
                                     },
                                     onReleaseLocation = { viewModel.releaseLocation(it) },
+                                    driveAccounts = driveAccounts,
+                                    driveClient = viewModel.driveClient,
+                                    onConnectGoogleDrive = onConnectGoogleDrive,
+                                    onDisconnectGoogleDrive = { viewModel.disconnectGoogleDrive(it) },
                                     onOpenGallery = { viewModel.openGallery() },
                                     onOpenPhoneTrash = { viewModel.openPhoneTrash() },
                                     appsThatOpen = { viewModel.integrationManager.appsThatOpen(it) },
