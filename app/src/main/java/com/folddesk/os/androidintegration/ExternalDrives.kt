@@ -133,30 +133,52 @@ class ExternalDrives(private val context: Context) {
     }
 
     /**
-     * Opens Android's screen where the drive can be safely unmounted. Normal apps are not allowed to unmount
-     * drives themselves (that needs a system-only permission), so this goes straight to the closest system page:
-     * Samsung's "SD card / USB storage" page first, then the general storage page.
+     * Opens the drive's own system page, the one with the "Unmount" button. Normal apps are not allowed to
+     * unmount drives themselves (that needs a system-only permission), so this is the closest one-tap route.
+     *
+     * Android's Settings app answers DOCUMENT_ROOT_SETTINGS for a storage root with that volume's page
+     * (the same page the Files app opens from "Storage settings"). Samsung's generic storage screens
+     * ("Manage storage" / Device care) don't list USB drives, so they are only a last resort.
+     *
+     * Returns which kind of page opened: the drive's own page, a general settings page, or none.
      */
-    fun openEjectScreen(): Boolean {
-        val intents = listOf(
-            Intent("android.settings.MEMORY_CARD_SETTINGS"),
+    fun openEjectScreen(drive: ExternalDrive): EjectScreen {
+        val rootIds = buildList {
+            grantedTreeFor(drive)?.let { t ->
+                runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(t)).substringBefore(':') }.getOrNull()?.let { add(it) }
+            }
+            add(drive.id); addAll(drive.aliases)
+            add(drive.id.uppercase())
+        }.filter { it.isNotBlank() && it != "primary" }.distinct()
+
+        for (root in rootIds) {
+            val i = Intent(ACTION_DOCUMENT_ROOT_SETTINGS)
+                .setDataAndType(DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, root), DocumentsContract.Root.MIME_TYPE_ITEM)
+            if (launch(i)) return EjectScreen.DRIVE_PAGE
+        }
+        val fallbacks = listOf(
+            // AOSP / One UI page listing portable storage (USB storage, SD card) with their Unmount options.
+            Intent().setClassName("com.android.settings", "com.android.settings.Settings\$StorageSettingsActivity"),
             Intent().setClassName("com.android.settings", "com.android.settings.Settings\$StorageDashboardActivity"),
             Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
             Intent(Settings.ACTION_SETTINGS)
         )
-        for (i in intents) {
-            val ok = runCatching {
-                context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                true
-            }.getOrDefault(false)
-            if (ok) return true
-        }
-        return false
+        for (i in fallbacks) if (launch(i)) return EjectScreen.GENERAL
+        return EjectScreen.NONE
     }
+
+    enum class EjectScreen { DRIVE_PAGE, GENERAL, NONE }
+
+    private fun launch(i: Intent): Boolean = runCatching {
+        context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
 
     private fun isTree(uri: Uri) = uri.pathSegments.firstOrNull() == "tree"
 
     companion object {
         const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+        /** DocumentsContract.ACTION_DOCUMENT_ROOT_SETTINGS (hidden constant; handled by the Settings app). */
+        const val ACTION_DOCUMENT_ROOT_SETTINGS = "android.provider.action.DOCUMENT_ROOT_SETTINGS"
     }
 }
