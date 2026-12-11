@@ -46,7 +46,8 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
-            viewModel.openLocationInFileManager(uri.toString(), "External drive")
+            viewModel.refreshDrives()
+            viewModel.openLocationInFileManager(uri.toString(), viewModel.labelForTree(uri.toString()))
         }
     }
 

@@ -231,6 +231,8 @@ fun ExplorerWindow(
     storageLocations: List<StorageLocation>,
     onRequestFolderGrant: (Uri?) -> Unit,
     onOpenExternalDrive: (DriveCapacity) -> Unit,
+    /** Safely removes a USB drive / SD card. */
+    onEjectDrive: (DriveCapacity) -> Unit = {},
     onOpenInNewWindow: (rootUri: String, segments: List<String>) -> Unit = { _, _ -> },
     onOpenRecycleBin: () -> Unit = {},
     /** Android apps that can open a MIME type: (package, label). */
@@ -798,10 +800,18 @@ fun ExplorerWindow(
                             },
                             onOpenDrive = { d ->
                                 if (d.isInternal) go(ExplorerPlace(ExplorerPolicy.PHONE, emptyList())) else {
-                                    val loc = storageLocations.firstOrNull { it.isExternalDrive && it.label.startsWith(d.label, ignoreCase = true) }
-                                        ?: storageLocations.firstOrNull { it.isExternalDrive }
-                                    if (loc != null) go(ExplorerPlace(loc.uri, emptyList())) else onOpenExternalDrive(d)
+                                    // Open the drive right here when FoldDesk already has access; only ask (once) otherwise.
+                                    val target = d.treeUri
+                                        ?: storageLocations.firstOrNull { it.isExternalDrive && it.label.startsWith(d.label, ignoreCase = true) }?.uri
+                                        ?: storageLocations.firstOrNull { it.isExternalDrive }?.uri
+                                    if (target != null) go(ExplorerPlace(target, emptyList())) else onOpenExternalDrive(d)
                                 }
+                            },
+                            onEjectDrive = { d ->
+                                if (place.rootUri == d.treeUri || storageLocations.any { it.isExternalDrive && it.uri == place.rootUri }) {
+                                    go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
+                                }
+                                onEjectDrive(d)
                             },
                             refreshKey = storageLocations
                         )
@@ -1614,6 +1624,7 @@ private fun ThisPcView(
     onOpenKnown: (KnownFolder) -> Unit,
     onGrant: (KnownFolder) -> Unit,
     onOpenDrive: (DriveCapacity) -> Unit,
+    onEjectDrive: ((DriveCapacity) -> Unit)? = null,
     refreshKey: Any?
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp)) {
@@ -1652,7 +1663,7 @@ private fun ThisPcView(
             }
         }
 
-        DevicesAndDrivesSection(onOpenDrive = onOpenDrive, refreshKey = refreshKey, tiles = tiles)
+        DevicesAndDrivesSection(onOpenDrive = onOpenDrive, refreshKey = refreshKey, tiles = tiles, onEjectDrive = onEjectDrive)
         Spacer(Modifier.height(8.dp))
 
         // Cloud storage: each signed-in account behaves like a network drive.

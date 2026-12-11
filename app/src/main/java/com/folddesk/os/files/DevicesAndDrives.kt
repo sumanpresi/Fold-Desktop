@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Eject
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,7 +63,11 @@ data class DriveCapacity(
     val isInternal: Boolean,
     val isSdCard: Boolean,
     val totalBytes: Long,
-    val freeBytes: Long
+    val freeBytes: Long,
+    /** The drive's volume id (UUID), for removable drives. */
+    val volumeId: String? = null,
+    /** The folder tree FoldDesk was allowed to open on this drive, if any — tapping opens it straight away. */
+    val treeUri: String? = null
 ) {
     val usedFraction: Float get() = if (totalBytes > 0) ((totalBytes - freeBytes).toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
     /** File Explorer shows the bar in red once a drive is about 90% full. */
@@ -70,31 +75,78 @@ data class DriveCapacity(
 }
 
 object DriveCapacities {
+    /** Reads every drive's size. Touches the disk, so call it off the main thread. */
     fun read(context: Context): List<DriveCapacity> {
         val result = mutableListOf<DriveCapacity>()
         statOf(Environment.getDataDirectory())?.let { (total, free) ->
             result += DriveCapacity("Phone storage", isInternal = true, isSdCard = false, totalBytes = total, freeBytes = free)
         }
         runCatching {
-            val sm = context.getSystemService(StorageManager::class.java)
-            sm.storageVolumes
-                .filter { it.isRemovable && !it.isPrimary }
-                .filter { it.state == Environment.MEDIA_MOUNTED || it.state == Environment.MEDIA_MOUNTED_READ_ONLY }
-                .forEach { v ->
-                    val dir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) v.directory else null
-                    val stat = dir?.let { statOf(it) }
-                    val label = v.getDescription(context).ifBlank { "USB drive" }
-                    result += DriveCapacity(
-                        label = label,
-                        isInternal = false,
-                        isSdCard = label.contains("SD", ignoreCase = true),
-                        totalBytes = stat?.first ?: 0L,
-                        freeBytes = stat?.second ?: 0L
-                    )
-                }
+            val drives = com.folddesk.os.androidintegration.ExternalDrives(context)
+            drives.attachedDrives().forEach { d ->
+                val v = d.volume
+                val tree = runCatching { drives.grantedTreeFor(d) }.getOrNull()
+                val stat = statOfVolume(context, v, d.id, tree)
+                result += DriveCapacity(
+                    label = d.label,
+                    isInternal = false,
+                    isSdCard = d.label.contains("SD", ignoreCase = true),
+                    totalBytes = stat?.first ?: 0L,
+                    freeBytes = stat?.second ?: 0L,
+                    volumeId = d.id,
+                    treeUri = tree
+                )
+            }
         }
         return result
     }
+
+    /**
+     * Size of a USB drive / SD card. Android often hides the drive's folder from apps (so StatFs on it fails),
+     * so this falls back to the drive's real mount points and finally to a file on the drive FoldDesk was
+     * allowed to open, whose file system reports the drive's size.
+     */
+    private fun statOfVolume(context: Context, v: android.os.storage.StorageVolume, id: String, treeUri: String?): Pair<Long, Long>? {
+        val dirs = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) v.directory?.let { add(it) }
+            add(File("/storage/$id"))
+            add(File("/mnt/media_rw/$id"))
+        }
+        for (d in dirs) statOf(d)?.takeIf { it.first > 0 }?.let { return it }
+        return treeUri?.let { statOfTree(context, android.net.Uri.parse(it)) }
+    }
+
+    /** Opens one file inside the allowed folder and asks its file system for total / free space. */
+    private fun statOfTree(context: Context, tree: android.net.Uri): Pair<Long, Long>? = runCatching {
+        val resolver = context.contentResolver
+        val authority = tree.authority ?: return null
+        val rootId = android.provider.DocumentsContract.getTreeDocumentId(tree)
+        // Walk a few folders breadth-first looking for any file.
+        val queue = ArrayDeque(listOf(rootId))
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 25) {
+            val parent = queue.removeFirst(); visited++
+            val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
+            resolver.query(children, arrayOf(
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
+            ), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val docId = c.getString(0) ?: continue
+                    val mime = c.getString(1)
+                    if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) { queue.addLast(docId); continue }
+                    val docUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, docId)
+                    val st = runCatching {
+                        resolver.openFileDescriptor(docUri, "r")?.use { pfd -> android.system.Os.fstatvfs(pfd.fileDescriptor) }
+                    }.getOrNull() ?: continue
+                    val total = st.f_blocks * st.f_frsize
+                    val free = st.f_bavail * st.f_frsize
+                    if (total > 0) return@runCatching total to free
+                }
+            }
+        }
+        null
+    }.getOrNull()
 
     private fun statOf(dir: File): Pair<Long, Long>? = runCatching {
         val s = StatFs(dir.path)
@@ -124,10 +176,18 @@ object DriveCapacities {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DevicesAndDrivesSection(onOpenDrive: (DriveCapacity) -> Unit, refreshKey: Any? = null, tiles: Boolean = true) {
+fun DevicesAndDrivesSection(
+    onOpenDrive: (DriveCapacity) -> Unit,
+    refreshKey: Any? = null,
+    tiles: Boolean = true,
+    /** Shows an eject button on USB drives / SD cards. */
+    onEjectDrive: ((DriveCapacity) -> Unit)? = null
+) {
     val context = LocalContext.current
     var drives by remember { mutableStateOf(emptyList<DriveCapacity>()) }
-    LaunchedEffect(refreshKey) { drives = DriveCapacities.read(context) }
+    LaunchedEffect(refreshKey) {
+        drives = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DriveCapacities.read(context) }
+    }
     if (drives.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Win11SectionHeader("Devices and drives")
@@ -140,7 +200,9 @@ fun DevicesAndDrivesSection(onOpenDrive: (DriveCapacity) -> Unit, refreshKey: An
                 glyph = { Win11DriveIcon(44.dp, system = d.isInternal, removable = !d.isInternal && !d.isSdCard) },
                 title = "${d.label} (${driveLetter(i)}:)",
                 freeBytes = d.freeBytes, totalBytes = d.totalBytes,
-                onClick = { onOpenDrive(d) }
+                onClick = { onOpenDrive(d) },
+                subtitle = if (!d.isInternal && d.totalBytes <= 0) (if (d.treeUri != null) "Tap to open" else "Tap to allow access") else null,
+                onEject = if (!d.isInternal && onEjectDrive != null) ({ onEjectDrive(d) }) else null
             ) }
         } else drives.forEachIndexed { i, d ->
             Win11DetailsRow(
@@ -149,7 +211,8 @@ fun DevicesAndDrivesSection(onOpenDrive: (DriveCapacity) -> Unit, refreshKey: An
                 type = if (d.isInternal) "Local disk" else if (d.isSdCard) "SD card" else "USB drive",
                 total = if (d.totalBytes > 0) DriveCapacities.formatGb(d.totalBytes) else "",
                 free = if (d.totalBytes > 0) DriveCapacities.formatGb(d.freeBytes) else "",
-                onClick = { onOpenDrive(d) }
+                onClick = { onOpenDrive(d) },
+                onLongClick = if (!d.isInternal && onEjectDrive != null) ({ onEjectDrive(d) }) else null
             )
         }
     }
@@ -178,7 +241,9 @@ fun Win11DriveTile(
     onClick: () -> Unit,
     subtitle: String? = null,
     onLongClick: (() -> Unit)? = null,
-    width: Dp = 270.dp
+    width: Dp = 270.dp,
+    /** When set, an eject button is shown at the right of the tile (removable drives). */
+    onEject: (() -> Unit)? = null
 ) {
     val used = if (totalBytes > 0) ((totalBytes - freeBytes).toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
     Row(
@@ -213,6 +278,15 @@ fun Win11DriveTile(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
+        }
+        if (onEject != null) {
+            Spacer(Modifier.width(4.dp))
+            androidx.compose.material3.IconButton(
+                onClick = onEject,
+                modifier = Modifier.size(36.dp).semantics { contentDescription = "Eject $title" }
+            ) {
+                Icon(Icons.Default.Eject, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+            }
         }
     }
 }
