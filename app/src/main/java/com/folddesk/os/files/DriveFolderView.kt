@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -35,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +46,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,32 +96,79 @@ fun DriveFolderView(
     var newFolder by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("New folder") }
 
+    // Offline copies ("Make available offline").
+    val offline = remember { OfflineCloudStore.get(context) }
+    val service = client.serviceName
+    val offlineKeys by offline.offlineKeys.collectAsState()
+    val rootKeys by offline.rootKeys.collectAsState()
+    val syncs by offline.syncs.collectAsState()
+    /** True when the list shown is the copy saved on the phone (no internet / not signed in). */
+    var offlineMode by remember(email, folderId) { mutableStateOf(false) }
+    var removeTarget by remember { mutableStateOf<OfflineRoot?>(null) }
+    fun keyOf(f: DriveFile) = offline.key(service, email, f.id)
+
     LaunchedEffect(email, folderId, reload, search) {
         error = null; needsSignIn = false
+        val text = search.trim().ifBlank { null }
         try {
-            items = client.list(email, folderId, search.trim().ifBlank { null })
-        } catch (e: DriveAuthException) {
-            needsSignIn = true; items = emptyList()
+            val list = client.list(email, folderId, text)
+            items = list; offlineMode = false
+            if (text == null) offline.rememberListing(service, email, folderId, list)
         } catch (e: Exception) {
-            error = e.message ?: "Couldn't reach ${client.serviceName}."; items = emptyList()
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            // No internet (or sign-in can't be checked): show what's saved on the phone, if anything.
+            val saved = if (text == null) offline.cachedListing(service, email, folderId)
+            else offline.searchCached(service, email, text).takeIf { offlineKeys.isNotEmpty() }
+            if (saved != null) {
+                items = saved; offlineMode = true
+            } else if (e is DriveAuthException) {
+                needsSignIn = true; items = emptyList()
+            } else {
+                error = e.message ?: "Couldn't reach ${client.serviceName}."; items = emptyList()
+            }
         }
     }
     LaunchedEffect(email) { quota = client.quota(email) }
 
+    fun openCopy(copy: OfflineCopy) = onOpenFile(offline.uriOf(copy), copy.name, copy.mime)
+
     fun open(f: DriveFile) {
+        val copy = if (f.isFolder) null else offline.copyOf(keyOf(f))
         when {
             f.isFolder -> onOpenFolder(f)
+            // Offline: open the copy on the phone, or explain why it can't open.
+            offlineMode -> if (copy != null) openCopy(copy)
+                else onStatusMessage("${f.name} isn't available offline. Connect to the internet, or use \"Make available offline\" next time.")
             f.isGoogleDoc -> f.webViewLink?.let {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            } ?: onStatusMessage("This file has no link to open.")
+            } ?: copy?.let { openCopy(it) } ?: onStatusMessage("This file has no link to open.")
+            // Saved copy is up to date: open it instantly, no download.
+            copy != null && copy.modifiedMillis == f.modifiedMillis -> openCopy(copy)
             else -> scope.launch {
                 busy = "Downloading ${f.name}…"
                 runCatching { client.download(email, f) }
-                    .onSuccess { onOpenFile(it, f.name, f.mimeType) }
-                    .onFailure { onStatusMessage("Couldn't download ${f.name}: ${it.message}") }
+                    .onSuccess { uri ->
+                        offline.adoptDownload(service, email, f, uri)
+                        onOpenFile(uri, f.name, f.mimeType)
+                    }
+                    .onFailure { err ->
+                        // Download failed (connection dropped?): fall back to an older saved copy.
+                        if (copy != null) { openCopy(copy); onStatusMessage("Opened the copy saved on this phone (couldn't download the latest).") }
+                        else onStatusMessage("Couldn't download ${f.name}: ${err.message}")
+                    }
                 busy = null
             }
         }
+    }
+
+    fun makeOffline(f: DriveFile) {
+        if (f.isGoogleDoc && (client !is com.folddesk.os.gdrive.GoogleDriveClient ||
+                com.folddesk.os.gdrive.GoogleDriveClient.exportFormat(f.mimeType) == null)) {
+            onStatusMessage("${f.name} is a Google file type that can't be saved offline.")
+            return
+        }
+        onStatusMessage("Making ${f.name} available offline…")
+        offline.makeAvailable(client, email, f) { onStatusMessage(it) }
     }
 
     fun act(label: String, block: suspend () -> Unit) = scope.launch {
@@ -135,12 +187,40 @@ fun DriveFolderView(
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 })
             }
-            DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renameTarget = f; renameText = f.name })
-            DropdownMenuItem(text = { Text("Move to ${client.trashName}") }, onClick = {
-                menuFor = null
-                act("Moving ${f.name} to Trash…") { client.trash(email, f.id) }
-                onStatusMessage("Moved ${f.name} to ${client.trashName} (you can restore it from the website for a while).")
-            })
+            HorizontalDivider()
+            val k = keyOf(f)
+            when {
+                offline.isSyncing(k) || syncs[k]?.running == true -> DropdownMenuItem(
+                    text = { Text("Stop making available offline") },
+                    leadingIcon = { Icon(Icons.Default.CloudOff, null) },
+                    onClick = { menuFor = null; offline.cancel(k) })
+                k in rootKeys -> {
+                    if (!offlineMode) DropdownMenuItem(text = { Text("Update offline copy") },
+                        leadingIcon = { Icon(Icons.Default.Refresh, null) },
+                        onClick = { menuFor = null; makeOffline(f) })
+                    DropdownMenuItem(
+                        text = { Text("Remove offline copy") },
+                        leadingIcon = { Icon(Icons.Default.CloudOff, null) },
+                        onClick = { menuFor = null; removeTarget = offline.root(k) })
+                }
+                k in offlineKeys -> DropdownMenuItem(
+                    text = { Text("Available offline with \"${offline.rootNameFor(k) ?: "a folder"}\"") },
+                    leadingIcon = { Icon(Icons.Default.CheckCircle, null, tint = OfflineGreen) },
+                    enabled = false, onClick = {})
+                !offlineMode -> DropdownMenuItem(
+                    text = { Text("Make available offline") },
+                    leadingIcon = { Icon(Icons.Default.CheckCircle, null, tint = OfflineGreen) },
+                    onClick = { menuFor = null; makeOffline(f) })
+            }
+            if (!offlineMode) {
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renameTarget = f; renameText = f.name })
+                DropdownMenuItem(text = { Text("Move to ${client.trashName}") }, onClick = {
+                    menuFor = null
+                    act("Moving ${f.name} to Trash…") { client.trash(email, f.id) }
+                    onStatusMessage("Moved ${f.name} to ${client.trashName} (you can restore it from the website for a while).")
+                })
+            }
         }
     }
 
@@ -168,12 +248,40 @@ fun DriveFolderView(
                 textStyle = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.width(200.dp).height(48.dp)
             )
-            TextButton(onClick = { newFolderName = "New folder"; newFolder = true }) {
+            if (!offlineMode) TextButton(onClick = { newFolderName = "New folder"; newFolder = true }) {
                 Icon(Icons.Default.CreateNewFolder, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("New folder")
             }
             TextButton(onClick = { reload++ }) { Icon(Icons.Default.Refresh, "Refresh", Modifier.size(18.dp)) }
         }
         busy?.let { Text(it, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 10.dp, top = 4.dp)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (offlineMode) Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Icon(Icons.Default.CloudOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+            Spacer(Modifier.width(8.dp))
+            Text("You're offline. Showing what's saved on this phone; items with a ✓ open without internet.",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.weight(1f))
+            TextButton(onClick = { reload++ }) { Text("Retry") }
+        }
+        // Folders being made available offline in this account.
+        syncs.filterKeys { it.startsWith("$service|$email|") }.forEach { (k, sync) ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp)) {
+                Text(sync.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (sync.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f))
+                if (sync.running) TextButton(onClick = { offline.cancel(k) }) { Text("Stop") }
+            }
+            if (sync.running) {
+                if (sync.totalBytes > 0) LinearProgressIndicator(
+                    progress = { (sync.doneBytes.toFloat() / sync.totalBytes).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp))
+                else if (sync.totalFiles > 0) LinearProgressIndicator(
+                    progress = { (sync.doneFiles.toFloat() / sync.totalFiles).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp))
+                else LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 10.dp))
+            }
+        }
         HorizontalDivider()
 
         when {
@@ -197,14 +305,19 @@ fun DriveFolderView(
                 items(items!!.size, key = { items!![it].id }) { idx ->
                     val f = items!![idx]
                     val asItem = SafFileItem(Uri.EMPTY, f.name, f.isFolder, f.mimeType, f.sizeBytes, f.modifiedMillis)
+                    val isOffline = keyOf(f) in offlineKeys
                     Box {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.padding(4.dp)
+                                .alpha(if (offlineMode && !isOffline) 0.45f else 1f)
                                 .combinedClickable(onClick = { open(f) }, onLongClick = { menuFor = f })
                                 .padding(6.dp)
                         ) {
-                            FileGlyph(asItem, 64.dp)
+                            Box {
+                                FileGlyph(asItem, 64.dp)
+                                if (isOffline) OfflineBadge(Modifier.align(Alignment.BottomStart), 18.dp)
+                            }
                             Spacer(Modifier.height(4.dp))
                             Text(f.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                         }
@@ -215,16 +328,21 @@ fun DriveFolderView(
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(items!!, key = { it.id }) { f ->
                     val asItem = SafFileItem(Uri.EMPTY, f.name, f.isFolder, f.mimeType, f.sizeBytes, f.modifiedMillis)
+                    val isOffline = keyOf(f) in offlineKeys
                     Box {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
+                                .alpha(if (offlineMode && !isOffline) 0.45f else 1f)
                                 .combinedClickable(onClick = { open(f) }, onLongClick = { menuFor = f })
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             FileGlyph(asItem, 22.dp)
                             Spacer(Modifier.width(10.dp))
-                            Text(f.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                Text(f.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                if (isOffline) { Spacer(Modifier.width(6.dp)); OfflineBadge(Modifier, 14.dp) }
+                            }
                             Text(ExplorerPolicy.formatDate(f.modifiedMillis), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(130.dp))
                             Text(
@@ -250,6 +368,27 @@ fun DriveFolderView(
             dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }
         )
     }
+    removeTarget?.let { r ->
+        AlertDialog(
+            onDismissRequest = { removeTarget = null },
+            title = { Text("Remove offline copy?") },
+            text = {
+                Text("\"${r.name}\" will be removed from this phone and free about ${DriveCapacities.formatGb(r.bytes)}. " +
+                    "Nothing is deleted from ${client.serviceName}; you'll need internet to open it again.")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    removeTarget = null
+                    scope.launch {
+                        val freed = offline.remove(r.key)
+                        onStatusMessage("Removed the offline copy of ${r.name} (${DriveCapacities.formatGb(freed)} freed). It's still in ${client.serviceName}.")
+                        if (offlineMode) reload++
+                    }
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { removeTarget = null }) { Text("Cancel") } }
+        )
+    }
     if (newFolder) {
         AlertDialog(
             onDismissRequest = { newFolder = false },
@@ -259,6 +398,16 @@ fun DriveFolderView(
                 enabled = newFolderName.isNotBlank()) { Text("Create") } },
             dismissButton = { TextButton(onClick = { newFolder = false }) { Text("Cancel") } }
         )
+    }
+}
+
+private val OfflineGreen = Color(0xFF2E9E4F)
+
+/** Windows-style green "available offline" check mark. */
+@Composable
+private fun OfflineBadge(modifier: Modifier, size: androidx.compose.ui.unit.Dp) {
+    Box(modifier.size(size).background(Color.White, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+        Icon(Icons.Default.CheckCircle, contentDescription = "Available offline", tint = OfflineGreen, modifier = Modifier.size(size))
     }
 }
 

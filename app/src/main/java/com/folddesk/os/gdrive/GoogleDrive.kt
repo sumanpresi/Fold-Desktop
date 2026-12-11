@@ -157,6 +157,26 @@ class GoogleDriveClient(private val context: Context) : com.folddesk.os.files.Cl
         FileProvider.getUriForFile(context, context.packageName + ".fileprovider", target)
     }
 
+    /**
+     * Downloads straight into [target] (offline copies). Google Docs / Sheets / Slides / Drawings are exported
+     * as Word / Excel / PowerPoint / PDF. Throws on any failure, leaving [target] for the caller to clean up.
+     */
+    suspend fun downloadToFile(email: String, file: DriveFile, target: File) = call(email) { t ->
+        val url = if (file.isGoogleDoc) {
+            val (_, mime) = exportFormat(file.mimeType) ?: throw DriveHttpException(415, "This Google file type can't be exported")
+            "https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=" + URLEncoder.encode(mime, "UTF-8")
+        } else "https://www.googleapis.com/drive/v3/files/${file.id}?alt=media&supportsAllDrives=true"
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.setRequestProperty("Authorization", "Bearer $t")
+        c.connectTimeout = 15000; c.readTimeout = 60000
+        try {
+            val code = c.responseCode
+            if (code !in 200..299) throw DriveHttpException(code, runCatching { c.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty())
+            c.inputStream.use { input -> target.outputStream().use { out -> input.copyTo(out, 64 * 1024) } }
+        } finally { c.disconnect() }
+        Unit
+    }
+
     override suspend fun rename(email: String, id: String, newName: String) = call(email) { t ->
         http(t, "PATCH", "https://www.googleapis.com/drive/v3/files/$id", JSONObject().put("name", newName).toString()); Unit
     }
@@ -175,6 +195,15 @@ class GoogleDriveClient(private val context: Context) : com.folddesk.os.files.Cl
 
     companion object {
         const val DRIVE_SCOPE = "https://www.googleapis.com/auth/drive"
+
+        /** Offline format for a Google file: (extension, MIME type), or null if it can't be exported. */
+        fun exportFormat(googleMime: String): Pair<String, String>? = when (googleMime) {
+            "application/vnd.google-apps.document" -> "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "application/vnd.google-apps.spreadsheet" -> "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            "application/vnd.google-apps.presentation" -> "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            "application/vnd.google-apps.drawing" -> "pdf" to "application/pdf"
+            else -> null
+        }
     }
 }
 

@@ -806,7 +806,8 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     fun disconnectGoogleDrive(email: String) {
         driveClient.forget(email)
         com.folddesk.os.gdrive.DriveAccounts.remove(getApplication(), email)
-        pushNotification("Disconnected Google Drive $email from File Explorer.")
+        com.folddesk.os.files.OfflineCloudStore.get(getApplication()).removeAccount(email)
+        pushNotification("Disconnected Google Drive $email from File Explorer. Its offline copies were removed from this phone.")
     }
 
     /** OneDrive for File Explorer through Microsoft sign-in (accounts are loaded from FoldDesk's private storage). */
@@ -816,7 +817,8 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
 
     fun disconnectOneDrive(email: String) {
         com.folddesk.os.onedrive.OneDriveAuth.signOut(getApplication(), email)
-        pushNotification("Removed OneDrive $email from File Explorer.")
+        com.folddesk.os.files.OfflineCloudStore.get(getApplication()).removeAccount(email)
+        pushNotification("Removed OneDrive $email from File Explorer. Its offline copies were removed from this phone.")
     }
 
     /** Called when Microsoft's sign-in page returns to FoldDesk. */
