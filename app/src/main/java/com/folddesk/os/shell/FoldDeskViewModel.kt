@@ -1155,12 +1155,21 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             }
             showing.forEach { closeWindow(it.id) }
         }
-        val opened = externalDrives.openEjectScreen()
-        toast(if (opened) "Tap ${drive.label}, then Unmount" else "Open Settings > Storage to unmount ${drive.label}")
-        pushNotification(
-            if (opened) "Ready to remove ${drive.label}: FoldDesk closed its files. In Storage, tap ${drive.label} and choose Unmount (or Eject), then unplug it."
-            else "Could not open Android storage settings. Unmount ${drive.label} from Settings > Storage."
-        )
+        val samsungPath = "Settings > Battery and device care > Storage > ⋮ > Advanced > ${drive.label} > Unmount"
+        when (externalDrives.openEjectScreen(drive)) {
+            com.folddesk.os.androidintegration.ExternalDrives.EjectScreen.DRIVE_PAGE -> {
+                toast("Tap Unmount to safely remove ${drive.label}")
+                pushNotification("FoldDesk closed its files on ${drive.label}. Tap Unmount on the page that opened, then unplug the drive.")
+            }
+            com.folddesk.os.androidintegration.ExternalDrives.EjectScreen.GENERAL -> {
+                toast("Open ${drive.label} here, then tap Unmount")
+                pushNotification("FoldDesk closed its files on ${drive.label}. To unmount it on a Samsung phone: $samsungPath.")
+            }
+            com.folddesk.os.androidintegration.ExternalDrives.EjectScreen.NONE -> {
+                toast("Couldn't open storage settings")
+                pushNotification("Couldn't open Android settings. Unmount ${drive.label} from $samsungPath.")
+            }
+        }
         bumpStorageLocations()
     }
 
