@@ -1131,13 +1131,37 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         openWindow(InternalAppType.FILE_MANAGER, customTitle = label, payload = WindowPayload(leftRootUri = treeUri))
     }
 
+    /** The attached drive a This PC tile stands for (matched by volume id, then name). */
+    fun driveFor(volumeId: String?, label: String): ExternalDrive? {
+        val now = externalDrives.attachedDrives()
+        return now.firstOrNull { volumeId != null && it.id.equals(volumeId, ignoreCase = true) }
+            ?: now.firstOrNull { it.label.equals(label, ignoreCase = true) }
+            ?: now.singleOrNull()
+    }
+
+    /** Name to show for a drive folder the user just allowed. */
+    fun labelForTree(treeUri: String): String =
+        externalDrives.grantedLocations().firstOrNull { it.uri == treeUri }?.label ?: "External drive"
+
+    /**
+     * Eject: closes every File Explorer window that is showing the drive (so no file is left open on it),
+     * then opens Android's unmount screen for it. Android does not let ordinary apps unmount drives themselves.
+     */
     fun ejectDrive(drive: ExternalDrive) {
+        val tree = externalDrives.grantedTreeFor(drive)
+        if (tree != null) {
+            val showing = windows.value.filter {
+                it.appType == InternalAppType.FILE_MANAGER && it.payload.leftRootUri == tree
+            }
+            showing.forEach { closeWindow(it.id) }
+        }
         val opened = externalDrives.openEjectScreen()
         toast(if (opened) "Tap ${drive.label}, then Unmount" else "Open Settings > Storage to unmount ${drive.label}")
         pushNotification(
-            if (opened) "Android only lets the system eject drives. In Storage, tap ${drive.label} and choose Unmount (or Eject), then remove it."
+            if (opened) "Ready to remove ${drive.label}: FoldDesk closed its files. In Storage, tap ${drive.label} and choose Unmount (or Eject), then unplug it."
             else "Could not open Android storage settings. Unmount ${drive.label} from Settings > Storage."
         )
+        bumpStorageLocations()
     }
 
     private fun persistCurrentWorkspace() {

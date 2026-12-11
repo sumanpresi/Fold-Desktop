@@ -741,9 +741,13 @@ fun DesktopShellScreen(
                                     storageLocations = remember(storageLocationsVersion, drives) { viewModel.storageLocations() },
                                     onRequestFolderGrant = onRequestFolderGrant,
                                     onOpenExternalDrive = { cap ->
-                                        val d = drives.firstOrNull { it.label.equals(cap.label, ignoreCase = true) } ?: drives.firstOrNull()
+                                        val d = viewModel.driveFor(cap.volumeId, cap.label)
                                         val intent = d?.let { viewModel.openDrive(it) }
-                                        if (intent != null) onRequestDriveAccess(intent) else onRequestAddLocation()
+                                        if (intent != null) onRequestDriveAccess(intent) else if (d == null) onRequestAddLocation()
+                                    },
+                                    onEjectDrive = { cap ->
+                                        viewModel.driveFor(cap.volumeId, cap.label)?.let { viewModel.ejectDrive(it) }
+                                            ?: viewModel.pushNotification("${cap.label} is no longer attached.")
                                     },
                                     onOpenInNewWindow = { root, segs ->
                                         viewModel.openWindow(InternalAppType.FILE_MANAGER,

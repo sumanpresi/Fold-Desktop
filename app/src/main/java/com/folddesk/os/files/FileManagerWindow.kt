@@ -156,7 +156,8 @@ fun FileManagerWindow(
                 refreshKey = storageLocations,
                 onOpenDrive = { drive ->
                     val target = if (drive.isInternal) authorizedTreeUri
-                    else storageLocations.firstOrNull { it.isExternalDrive && it.label.equals(drive.label, ignoreCase = true) }?.uri
+                    else drive.treeUri
+                        ?: storageLocations.firstOrNull { it.isExternalDrive && it.label.equals(drive.label, ignoreCase = true) }?.uri
                         ?: storageLocations.firstOrNull { it.isExternalDrive }?.uri
                     if (target != null) {
                         onPayloadChange { it.copy(leftRootUri = target, leftPanePath = emptyList()) }
