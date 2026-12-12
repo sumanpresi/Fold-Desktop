@@ -763,6 +763,7 @@ fun DesktopShellScreen(
                                     onDisconnectOneDrive = { viewModel.disconnectOneDrive(it) },
                                     onOpenGallery = { viewModel.openGallery() },
                                     onOpenPhoneTrash = { viewModel.openPhoneTrash() },
+                                    onOpenGalleryTrash = { viewModel.openGalleryTrash() },
                                     appsThatOpen = { viewModel.integrationManager.appsThatOpen(it) },
                                     onOpenInPopup = { uri, mime, pkg ->
                                         val r = viewModel.integrationManager.openUriInApp(uri, mime, pkg, popup = true)

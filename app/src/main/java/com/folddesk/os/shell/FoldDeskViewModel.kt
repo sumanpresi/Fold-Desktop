@@ -889,7 +889,20 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             toast("No Files app with a Trash was found on this phone.")
         } else {
             integrationManager.launchInstalledApp(pkg, ExternalLaunchMode.FREEFORM_POPUP_ATTEMPT)
-            toast("Opening ${integrationManager.appLabel(pkg)}: its Trash holds deleted files.")
+            toast("In ${integrationManager.appLabel(pkg)}, tap ☰ then Recycle bin / Trash.")
+        }
+    }
+
+    /** Samsung Gallery (or Google Photos) keeps deleted photos in its own Trash, which only it can open. */
+    fun openGalleryTrash() {
+        val pm = getApplication<android.app.Application>().packageManager
+        val pkg = listOf("com.sec.android.gallery3d", "com.google.android.apps.photos")
+            .firstOrNull { pm.getLaunchIntentForPackage(it) != null }
+        if (pkg == null) {
+            toast("No Gallery app with a Trash was found on this phone.")
+        } else {
+            integrationManager.launchInstalledApp(pkg, ExternalLaunchMode.FREEFORM_POPUP_ATTEMPT)
+            toast("In ${integrationManager.appLabel(pkg)}, tap ☰ (Menu) then Recycle bin / Trash.")
         }
     }
 

@@ -116,6 +116,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.FlowRow
@@ -245,6 +246,7 @@ fun ExplorerWindow(
     onOpenGallery: () -> Unit = {},
     /** Opens the Files app's own Trash (for files deleted outside FoldDesk). */
     onOpenPhoneTrash: () -> Unit = {},
+    onOpenGalleryTrash: () -> Unit = {},
     /** Google accounts connected directly (Google sign-in inside FoldDesk). */
     driveAccounts: List<String> = emptyList(),
     driveClient: com.folddesk.os.gdrive.GoogleDriveClient? = null,
@@ -859,6 +861,7 @@ fun ExplorerWindow(
                             },
                             onStatusMessage = onStatusMessage,
                             onOpenPhoneTrash = onOpenPhoneTrash,
+                            onOpenGalleryTrash = onOpenGalleryTrash,
                             largeIcons = pcTiles
                         )
                     } else if (currentDoc == null) {
@@ -1875,12 +1878,14 @@ private fun PhoneFolderTile(label: String, sub: String, onOpen: () -> Unit, onDi
  * Recycle bin like Windows: items deleted in File Explorer plus the phone's own Trash (photos, videos, music and
  * files other apps moved to Android's Trash), in one list. Restore puts them back; Delete permanently removes them.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecycleBinView(
     bin: RecycleBin,
     rootLabelOf: (String) -> String,
     onStatusMessage: (String) -> Unit,
     onOpenPhoneTrash: () -> Unit,
+    onOpenGalleryTrash: () -> Unit = {},
     largeIcons: Boolean = false
 ) {
     val context = LocalContext.current
@@ -1959,12 +1964,19 @@ private fun RecycleBinView(
         if (entries == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("Loading…") }
         else if (total == 0) Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             com.folddesk.os.ui.theme.Win11RecycleBinIcon(72.dp)
-            Text("The Recycle bin is empty.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            Text("Nothing here.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             Text(
-                if (phoneAllowed) "Nothing deleted in File Explorer or in the phone's Trash."
-                else "Files you delete in File Explorer come here first.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                (if (phoneAllowed) "Files deleted in File Explorer or in Android's shared Trash would show here. "
+                else "Files you delete in File Explorer come here first. ") +
+                    "Files deleted in Samsung My Files or Gallery are in their own Trash, which other apps can't read.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 460.dp)
             )
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                OutlinedButton(onClick = onOpenPhoneTrash) { Text("Open My Files Trash") }
+                OutlinedButton(onClick = onOpenGalleryTrash) { Text("Open Gallery Trash") }
+            }
         } else {
             // One row model for both kinds, so Details and Large icons work the same way.
             data class Row4(val key: String, val item: SafFileItem, val from: String, val date: String, val thumb: Boolean)
@@ -2022,11 +2034,12 @@ private fun RecycleBinView(
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
             Text(
-                "Samsung Gallery and My Files keep their own Trash:",
+                "Samsung's own Trash:",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
             )
-            TextButton(onClick = onOpenPhoneTrash) { Text("Open My Files Trash") }
+            TextButton(onClick = onOpenPhoneTrash) { Text("My Files") }
+            TextButton(onClick = onOpenGalleryTrash) { Text("Gallery") }
         }
     }
     if (confirmEmpty) AlertDialog(
