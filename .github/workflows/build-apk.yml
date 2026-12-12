@@ -111,6 +111,11 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
 
+      # Release-only configuration (R8 shrinking, resource shrinking, release lint) is checked on every pull request too.
+      # No signing secrets exist in this job, so this release APK is unsigned and is never uploaded or published.
+      - name: Run Android Lint on the release variant and build an unsigned release APK
+        run: gradle lintRelease assembleRelease --stacktrace
+
       # Debug builds use the public shared key, so they are kept only as a run artifact and never published.
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
