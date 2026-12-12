@@ -63,13 +63,28 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartIntentSenderForResult()
     ) { r ->
         val email = pendingDriveEmail ?: return@registerForActivityResult
-        val result = runCatching {
+        // Keep Google's real status code: a refused signing key (DEVELOPER_ERROR 10) must not look like "cancelled".
+        var status: Int? = null
+        val result = try {
             com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(r.data)
-        }.getOrNull()
+        } catch (e: com.google.android.gms.common.api.ApiException) {
+            status = e.statusCode; null
+        } catch (e: Exception) {
+            null
+        }
         val token = result?.accessToken
         if (token != null) googleDriveConnected(email, token)
-        else viewModel.pushNotification("Google Drive wasn't connected for $email (the sign-in was cancelled or refused).")
+        else viewModel.pushNotification(
+            com.folddesk.os.gdrive.GoogleSignInErrors.message(email, status, r.resultCode == RESULT_CANCELED && status == null, appSha1())
+        )
     }
+
+    /** This install's signing-certificate SHA-1, as Google Cloud shows it. */
+    private fun appSha1(): String? = runCatching {
+        val info = packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+        val cert = info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray() ?: return null
+        com.folddesk.os.gdrive.GoogleSignInErrors.fingerprint(java.security.MessageDigest.getInstance("SHA-1").digest(cert))
+    }.getOrNull()
 
     fun connectGoogleDrive() {
         runCatching {
@@ -90,10 +105,8 @@ class MainActivity : ComponentActivity() {
                 } else res.accessToken?.let { googleDriveConnected(email, it) }
             }
             .addOnFailureListener { e ->
-                viewModel.pushNotification(
-                    "Google sign-in failed for $email: ${e.message}. If it says DEVELOPER_ERROR (10), FoldDesk still needs to be " +
-                        "added as an Android app in Google Cloud (package com.folddesk.os with FoldDesk's SHA-1)."
-                )
+                val status = (e as? com.google.android.gms.common.api.ApiException)?.statusCode
+                viewModel.pushNotification(com.folddesk.os.gdrive.GoogleSignInErrors.message(email, status, false, appSha1()))
             }
     }
 

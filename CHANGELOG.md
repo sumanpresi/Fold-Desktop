@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.4 — clear Google Drive sign-in errors, no hidden APIs
+- **Google Drive sign-in:** FoldDesk now shows Google's real reason. A refused signing key (DEVELOPER_ERROR 10, e.g. after the move to the private key) says so and shows the exact package and SHA-1 to register in Google Cloud, instead of "cancelled or refused". Network errors and real cancellations are named as such.
+- **No hidden APIs:** removed a reflection call to the hidden `ActivityOptions.setLaunchWindowingMode` used for pop-up launches. Android blocks it for apps (it never worked); pop-ups still use the public launch-bounds API. A test now fails the build if hidden-API reflection is added again.
+
 ## 1.20.3 — Prepare to remove, a complete Recycle Bin
 **External storage**
 - "Eject" is now **Prepare to remove**: a FoldDesk sheet shows the drive, its live Android status and what will happen, then opens Android's storage page, where Android does the final unmount. FoldDesk never claims to unmount a drive itself.
