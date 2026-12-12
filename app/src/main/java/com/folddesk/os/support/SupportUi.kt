@@ -1,6 +1,7 @@
 package com.folddesk.os.support
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -161,6 +162,11 @@ fun CrashReportDialog(crashReport: String, onSend: () -> Unit, onDismiss: () -> 
     )
 }
 
+/** Opens the one-time reinstall guide (signing-key change) from the banner or Settings. */
+object KeyChangeGuide {
+    val open = kotlinx.coroutines.flow.MutableStateFlow(false)
+}
+
 /** Small card on the desktop when a newer FoldDesk is on GitHub; shows download progress after "Update". */
 @Composable
 fun UpdateBanner(modifier: Modifier = Modifier) {
@@ -171,31 +177,38 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
         is UpdateState.Available -> s.release
         is UpdateState.Downloading -> s.release
         is UpdateState.ReadyToInstall -> s.release
+        is UpdateState.KeyChanged -> s.release
         is UpdateState.Error -> s.release
         else -> null
     } ?: return
     if (release.build == dismissed) return
+    val keyChanged = state is UpdateState.KeyChanged
 
     Surface(
         shape = RoundedCornerShape(12.dp),
         tonalElevation = 6.dp,
         shadowElevation = 10.dp,
         color = MaterialTheme.colorScheme.surface,
-        modifier = modifier.padding(12.dp).widthIn(max = 420.dp)
+        modifier = modifier.padding(12.dp).widthIn(max = 440.dp)
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("FoldDesk ${release.label} is ready", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (keyChanged) "FoldDesk ${release.version} needs a one-time reinstall" else "FoldDesk ${release.label} is ready",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     val sub = when (val s = state) {
                         is UpdateState.Downloading -> "Downloading… ${(s.progress * 100).toInt()}%"
                         is UpdateState.ReadyToInstall -> "Downloaded. Tap Install and confirm."
+                        is UpdateState.KeyChanged -> "It uses a new signing key, so Android can't update in place. About 3 minutes; your desktops come back from a backup."
                         is UpdateState.Error -> s.message
                         else -> releaseSummary(release)
                     }
-                    Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
             val s = state
@@ -205,8 +218,12 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { AppUpdater.dismissedBuild.value = release.build }) { Text("Later") }
                     Spacer(Modifier.width(6.dp))
-                    Button(onClick = { AppUpdater.downloadAndInstall(context, release) }) {
-                        Text(if (s is UpdateState.ReadyToInstall) "Install" else if (s is UpdateState.Error) "Try again" else "Update")
+                    if (keyChanged) {
+                        Button(onClick = { KeyChangeGuide.open.value = true }) { Text("Show me how") }
+                    } else {
+                        Button(onClick = { AppUpdater.downloadAndInstall(context, release) }) {
+                            Text(if (s is UpdateState.ReadyToInstall) "Install" else if (s is UpdateState.Error) "Try again" else "Update")
+                        }
                     }
                 }
             }
@@ -214,9 +231,133 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Step-by-step guide for an update signed with a different key: back up, keep the new APK, uninstall, install,
+ * restore. Each step has its own button and turns green when done.
+ */
+@Composable
+fun KeyChangeDialog(onSaveBackup: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val state by AppUpdater.state.collectAsState()
+    val s = state as? UpdateState.KeyChanged
+    if (s == null) {
+        androidx.compose.runtime.LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
+    val release = s.release
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var lastBackup by remember { mutableStateOf(com.folddesk.os.storage.SettingsBackup.lastExportMillis(context)) }
+    // The backup is saved through the system file picker; refresh when FoldDesk comes back to the front.
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) lastBackup = com.folddesk.os.storage.SettingsBackup.lastExportMillis(context)
+        }
+        lifecycle.lifecycle.addObserver(obs)
+        onDispose { lifecycle.lifecycle.removeObserver(obs) }
+    }
+    val backupFresh = lastBackup > System.currentTimeMillis() - 60 * 60 * 1000L
+    var savedApk by remember { mutableStateOf<String?>(null) }
+    var apkError by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.SystemUpdate, contentDescription = null) },
+        title = { Text("Update to FoldDesk ${release.version}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "This version is signed with FoldDesk's new private key. Android only updates an app in place when the key " +
+                        "is the same, so this one time FoldDesk must be uninstalled and installed again. Your desktops, icons, " +
+                        "notes, documents and settings come back from the backup.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                GuideStep(1, "Save a backup", if (backupFresh) "Backup saved ${relativeTime(lastBackup)}." else "Save it to Downloads or Google Drive.", done = backupFresh) {
+                    OutlinedButton(onClick = onSaveBackup) { Text(if (backupFresh) "Save again" else "Save backup…") }
+                }
+                GuideStep(
+                    2, "Keep the new version",
+                    savedApk?.let { "Saved to Download/$it" } ?: apkError ?: "FoldDesk has downloaded it and checked it against the release's SHA-256.",
+                    done = savedApk != null
+                ) {
+                    OutlinedButton(onClick = {
+                        runCatching { AppUpdater.saveApkToDownloads(context, release, s.file) }
+                            .onSuccess { savedApk = it; apkError = null }
+                            .onFailure { apkError = "Couldn't save it (${it.message}). Use the download page instead." }
+                    }) { Text("Save to Downloads") }
+                    TextButton(onClick = {
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(release.pageUrl)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }) { Text("Download page") }
+                }
+                GuideStep(3, "Uninstall FoldDesk", "Open App info → Uninstall. This erases FoldDesk's data, so do steps 1 and 2 first.", done = false) {
+                    OutlinedButton(
+                        enabled = backupFresh && savedApk != null,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    ) { Text("Open App info") }
+                }
+                GuideStep(
+                    4, "Install and restore",
+                    "Open the APK from My Files → Download and tap Install. Then in FoldDesk: Settings → Backup & restore → Restore from file. " +
+                        "Afterwards, add your folders and cloud accounts again.",
+                    done = false
+                ) {}
+                Text(
+                    "Only do this for FoldDesk releases from github.com/${AppUpdater.REPO}. If you didn't expect a new key, don't install it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun GuideStep(number: Int, title: String, detail: String, done: Boolean, actions: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.Top) {
+        androidx.compose.foundation.layout.Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(26.dp)
+                .androidxBackground(if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Text(
+                if (done) "✓" else number.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (done) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { actions() }
+        }
+    }
+}
+
+private fun Modifier.androidxBackground(color: androidx.compose.ui.graphics.Color): Modifier =
+    this.then(Modifier.background(color, androidx.compose.foundation.shape.CircleShape))
+
+private fun relativeTime(millis: Long): String {
+    val min = ((System.currentTimeMillis() - millis) / 60_000L).coerceAtLeast(0)
+    return when {
+        min < 1 -> "just now"
+        min == 1L -> "1 minute ago"
+        else -> "$min minutes ago"
+    }
+}
+
 private fun releaseSummary(release: ReleaseInfo): String {
     val firstNote = release.notes.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("Built automatically") }
-    return firstNote ?: "You have ${com.folddesk.os.BuildConfig.VERSION_NAME.substringBefore('-')} (build ${AppUpdater.installedBuild()})."
+    return firstNote ?: "You have FoldDesk ${AppVersion.full}."
 }
 
 /** "Updates & bug reports" section for the Settings window. */
@@ -226,10 +367,7 @@ fun UpdatesSettingsSection(onReportBug: () -> Unit) {
     val state by AppUpdater.state.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Updates & bug reports", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            "Installed: FoldDesk ${com.folddesk.os.BuildConfig.VERSION_NAME.substringBefore('-')} (build ${AppUpdater.installedBuild()})",
-            style = MaterialTheme.typography.bodyMedium
-        )
+        Text("Installed: FoldDesk ${AppVersion.full}", style = MaterialTheme.typography.bodyMedium)
         val status: String? = when (val s = state) {
             UpdateState.Idle -> null
             UpdateState.Checking -> "Checking GitHub…"
@@ -237,6 +375,7 @@ fun UpdatesSettingsSection(onReportBug: () -> Unit) {
             is UpdateState.Available -> "New version available: ${s.release.label}"
             is UpdateState.Downloading -> "Downloading ${s.release.label}… ${(s.progress * 100).toInt()}%"
             is UpdateState.ReadyToInstall -> "${s.release.label} is downloaded. Tap Install and confirm on the next screen."
+            is UpdateState.KeyChanged -> "${s.release.label} uses a new signing key and needs a one-time reinstall."
             is UpdateState.Error -> s.message
         }
         if (status != null) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -249,7 +388,9 @@ fun UpdatesSettingsSection(onReportBug: () -> Unit) {
             else -> null
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (release != null) {
+            if (s is UpdateState.KeyChanged) {
+                Button(onClick = { KeyChangeGuide.open.value = true }) { Text("Show me how") }
+            } else if (release != null) {
                 Button(onClick = { AppUpdater.downloadAndInstall(context, release) }) {
                     Text(if (s is UpdateState.ReadyToInstall) "Install" else "Download & install")
                 }

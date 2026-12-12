@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.2 — clear version label, signing-key migration guide
+- **Version label:** one format everywhere. The top bar and Start show "1.20.2"; Settings, Update and bug reports show "1.20.2 (build N · code M)". Build N is the GitHub run and matches the release tag; code M = N + 100 is Android's version code. (1.20.1's top bar showed only "build 113", which looked inconsistent with version code 213.)
+- **Signing-key change guide:** when an update is genuine (SHA-256 matches the release) but signed with a different key, FoldDesk shows "needs a one-time reinstall" and a 4-step guide instead of a download error: save a backup (shows when it was saved), save the verified APK to Download, open App info to uninstall (enabled only after steps 1–2), then install and restore. Applies to installs of 1.20.1 or later; 1.20.0 and older can't be changed retroactively.
+
 ## 1.20.1 — secure release
 - **Release signing:** public releases are signed only with a private key from GitHub Actions secrets; the public shared key is used for debug builds only. Without the secrets, CI publishes nothing. One-time uninstall needed when coming from 1.20.0 or older (backup → uninstall → install → restore).
 - **Quality gate:** lint errors now fail the build (`abortOnError = true`); a release is published only after unit tests and lint pass and the APK is verified (signed with the private key, not debuggable, no blocked permissions).
