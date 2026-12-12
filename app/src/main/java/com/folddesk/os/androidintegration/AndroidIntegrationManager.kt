@@ -127,13 +127,9 @@ class AndroidIntegrationManager(private val context: Context) {
         val left = (dm.widthPixels - w) / 2
         val top = (dm.heightPixels - h) / 2
         return ActivityOptions.makeBasic().apply {
+            // Public API only. (Earlier versions also called the hidden setLaunchWindowingMode by reflection;
+            // Android blocks that for apps, so it never worked and has been removed.)
             launchBounds = bounds ?: Rect(left, top, left + w, top + h)
-            // Ask for the freeform (pop-up) windowing mode explicitly. Launch bounds alone are often ignored
-            // on phones; One UI and Android's desktop windowing honour this request when pop-up view is allowed.
-            runCatching {
-                ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
-                    .invoke(this, WINDOWING_MODE_FREEFORM)
-            }
         }
     }
 
@@ -353,7 +349,6 @@ class AndroidIntegrationManager(private val context: Context) {
     )
 }
 
-private const val WINDOWING_MODE_FREEFORM = 5
 
 /**
  * A file opened in another app as a pop-up gets its own "document" window. Unlike the old MULTIPLE_TASK windows,
