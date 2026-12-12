@@ -34,6 +34,8 @@ data class DesktopPreferences(
     val defaultHandlersRaw: String = "",
     /** Open Android apps in Samsung pop-up (freeform) view when launched from FoldDesk. */
     val androidAppsAsPopup: Boolean = true,
+    /** Reopen the windows that were open last time when FoldDesk starts (off: start on a clean desktop). */
+    val reopenWindowsAtStart: Boolean = false,
     /** Taskbar pins as AppRef keys (tools and Android apps). Null = not set yet, use the legacy tool list. */
     val taskbarPinsCsv: String? = null,
     /** Free icon positions: "workspaceId|appKey|col|row" entries separated by newlines. */
@@ -67,6 +69,7 @@ class PreferencesStore(private val context: Context) {
         val FAVORITE_APPS = stringPreferencesKey("favorite_apps")
         val DEFAULT_HANDLERS = stringPreferencesKey("default_handlers")
         val ANDROID_APPS_AS_POPUP = booleanPreferencesKey("android_apps_as_popup")
+        val REOPEN_WINDOWS_AT_START = booleanPreferencesKey("reopen_windows_at_start")
         val TASKBAR_PINS = stringPreferencesKey("taskbar_pins")
         val DESKTOP_ICON_POSITIONS = stringPreferencesKey("desktop_icon_positions")
         val SHELL_STYLE = stringPreferencesKey("shell_style")
@@ -100,6 +103,7 @@ class PreferencesStore(private val context: Context) {
                 ?: "FILE_MANAGER,TEXT_EDITOR,DOCUMENT_VIEWER,NOTES",
             defaultHandlersRaw = prefs[Keys.DEFAULT_HANDLERS] ?: "",
             androidAppsAsPopup = prefs[Keys.ANDROID_APPS_AS_POPUP] ?: true,
+            reopenWindowsAtStart = prefs[Keys.REOPEN_WINDOWS_AT_START] ?: false,
             taskbarPinsCsv = prefs[Keys.TASKBAR_PINS],
             desktopIconPositionsRaw = prefs[Keys.DESKTOP_ICON_POSITIONS] ?: "",
             shellStyle = prefs[Keys.SHELL_STYLE] ?: "folddesk",
@@ -180,6 +184,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setDefaultHandlersRaw(raw: String) {
         context.dataStore.edit { it[Keys.DEFAULT_HANDLERS] = raw }
+    }
+
+    suspend fun setReopenWindowsAtStart(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.REOPEN_WINDOWS_AT_START] = enabled }
     }
 
     suspend fun setAndroidAppsAsPopup(enabled: Boolean) {

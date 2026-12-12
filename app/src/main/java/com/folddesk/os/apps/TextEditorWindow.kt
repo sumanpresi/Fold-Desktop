@@ -72,6 +72,7 @@ import com.folddesk.os.viewer.MarkdownPreviewView
 import com.folddesk.os.windowmanager.WindowPayload
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -298,6 +299,8 @@ fun TextEditorWindow(
     LaunchedEffect(savedDocs.isEmpty()) {
         if (!payload.uri.isNullOrBlank()) return@LaunchedEffect
         if (savedDocs.isEmpty()) {
+            // savedDocs starts empty before the database answers: only add the sample if the database is really empty.
+            if (dao.observeAll().first().isNotEmpty()) return@LaunchedEffect
             val defaultDoc = EditorDocumentEntity(
                 id = UUID.randomUUID().toString(),
                 title = "Welcome.md",
