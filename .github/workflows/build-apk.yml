@@ -1,5 +1,11 @@
 name: Build, test & release FoldDesk OS
 
+# Two jobs:
+#  - verify:  runs for pull requests, pushes and manual runs. Read-only token; never references signing secrets.
+#  - release: runs only for main (a push to main, or "Run workflow" on main), after verify passed. Only this job
+#             references the FOLDDESK_* signing secrets, which live in the protected "release" environment
+#             (deployment branches: main only), so a branch or pull request can't read them even if it edits this file.
+
 on:
   push:
     branches: [ main, master ]
@@ -7,15 +13,27 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+# Default for every job: read-only. Jobs ask for more only where needed.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build-test-lint:
+  verify:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.name }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -39,24 +57,21 @@ jobs:
         id: version
         run: echo "name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
 
-      # ---------- Quality gates: any failure here stops the run, so nothing is published ----------
+      # ---------- Quality gates: any failure stops the run, and the release job never starts ----------
 
       - name: Run JVM unit & regression tests
         run: gradle testDebugUnitTest --stacktrace
 
-      - name: Run Android Lint (errors fail the build)
+      - name: Run Android Lint on the debug variant (errors fail the build)
         run: gradle lintDebug --stacktrace
 
-      - name: Publish test results, lint report and UI screenshots (readable from the API)
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Summarise test and lint results (job summary + annotations)
+        if: always()
         run: |
-          shopt -s nullglob
           mkdir -p ci-out
           cp app/build/reports/lint-results-debug.txt ci-out/lint-results.txt 2>/dev/null || echo "(no lint report)" > ci-out/lint-results.txt
           python3 - <<'PY'
-          import glob, xml.etree.ElementTree as ET
+          import glob, os, re, xml.etree.ElementTree as ET
           total = fail = skip = 0; lines = []
           for f in sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml")):
               s = ET.parse(f).getroot()
@@ -65,32 +80,32 @@ jobs:
               lines.append(f"{s.get('name')}: {t} tests, {fl + er} failed, {sk} skipped")
               for c in s.iter("testcase"):
                   for bad in list(c.findall("failure")) + list(c.findall("error")):
-                      lines.append(f"  FAILED {c.get('name')}: {(bad.get('message') or '')[:300]}")
-          open("ci-out/test-results.txt", "w").write(
-              f"Unit tests: {total} run, {fail} failed, {skip} skipped\n\n" + "\n".join(lines) + "\n")
+                      msg = (bad.get("message") or "")[:300].replace("\n", " ")
+                      lines.append(f"  FAILED {c.get('name')}: {msg}")
+                      print(f"::error title=Test failed: {s.get('name')}.{c.get('name')}::{msg}")
+          head = f"Unit tests: {total} run, {fail} failed, {skip} skipped"
+          open("ci-out/test-results.txt", "w").write(head + "\n\n" + "\n".join(lines) + "\n")
+          lint = open("ci-out/lint-results.txt").read()
+          m = re.search(r"(\d+) errors?, (\d+) warnings?", lint)
+          lint_head = f"Lint (debug): {m.group(1)} errors, {m.group(2)} warnings" if m else "Lint (debug): no summary"
+          for line in lint.splitlines():
+              if ": Error: " in line:
+                  print(f"::error title=Lint error::{line.split('/app/', 1)[-1][:400]}")
+          print(f"::notice title=CI results::{head}. {lint_head}.")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write(f"### {head}\n### {lint_head}\n")
           PY
-          files=(ci-out/*.txt app/build/outputs/screenshots/*.png)
-          gh release view ci-screenshots >/dev/null 2>&1 || \
-            gh release create ci-screenshots --prerelease --title "CI reports and UI screenshots" \
-              --notes "Latest CI run: unit-test results, lint report, and screenshots of the app shell rendered by the Robolectric test."
-          gh release upload ci-screenshots "${files[@]}" --clobber
 
-      - name: Upload unit test report
+      - name: Upload test results, lint report and UI screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FoldDeskOS-${{ steps.version.outputs.name }}-unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest/
-          if-no-files-found: warn
-
-      - name: Upload Android Lint report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: FoldDeskOS-${{ steps.version.outputs.name }}-lint-report
+          name: ci-reports
           path: |
+            ci-out/
+            app/build/outputs/screenshots/*.png
+            app/build/reports/tests/testDebugUnitTest/
             app/build/reports/lint-results-debug.html
-            app/build/reports/lint-results-debug.txt
           if-no-files-found: warn
 
       - name: Build debug APK
@@ -98,16 +113,74 @@ jobs:
 
       # Debug builds use the public shared key, so they are kept only as a run artifact and never published.
       - name: Upload debug APK artifact
-        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: FoldDeskOS-${{ steps.version.outputs.name }}-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      # ---------- Release: only with the private key from repository secrets ----------
+  release:
+    needs: verify
+    # Trusted code only: main, from a push to it or "Run workflow" started on it.
+    # Never pull requests, never another branch picked in "Run workflow".
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    # The signing secrets are stored in this environment; its deployment-branch rule allows main only.
+    environment: release
+    permissions:
+      contents: write   # create the GitHub Release
+      actions: read     # download this run's ci-reports artifact
 
-      - name: Decode private release keystore (repository secrets)
+    steps:
+      - name: Confirm this is trusted main code
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then echo "Refusing to release $GITHUB_REF"; exit 1; fi
+          case "$GITHUB_EVENT_NAME" in push|workflow_dispatch) ;; *) echo "Refusing to release from $GITHUB_EVENT_NAME"; exit 1;; esac
+
+      - name: Checkout main at the verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+          # The job that handles signing material never writes to the shared build cache.
+          cache-read-only: true
+
+      - name: Run Android Lint on the release variant (errors fail the build)
+        run: gradle lintRelease --stacktrace
+
+      - name: Publish CI reports to the ci-screenshots pre-release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          mkdir -p ci-out
+          cp app/build/reports/lint-results-release.txt ci-out/lint-results-release.txt 2>/dev/null || true
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n ci-reports -D reports || true
+          files=(reports/ci-out/*.txt ci-out/*.txt reports/app/build/outputs/screenshots/*.png)
+          if [ ${#files[@]} -eq 0 ]; then echo "No reports"; exit 0; fi
+          gh release view ci-screenshots -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create ci-screenshots -R "$GITHUB_REPOSITORY" --prerelease --title "CI reports and UI screenshots" \
+              --notes "Latest main CI run: unit-test results, lint reports, and screenshots of the app shell rendered by the Robolectric test."
+          gh release upload ci-screenshots -R "$GITHUB_REPOSITORY" "${files[@]}" --clobber
+
+      - name: Decode private release keystore (release environment secrets)
         id: keystore
         env:
           KEYSTORE_B64: ${{ secrets.FOLDDESK_KEYSTORE_BASE64 }}
@@ -121,8 +194,8 @@ jobs:
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=No release published::The private signing key isn't set up (FOLDDESK_KEYSTORE_BASE64, FOLDDESK_KEYSTORE_PASSWORD, FOLDDESK_KEY_ALIAS, FOLDDESK_KEY_PASSWORD). Only the debug APK artifact was built."
-            echo "### No release published: add the four FOLDDESK_* signing secrets, then re-run this workflow." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning title=No release published::The 'release' environment has no signing secrets (FOLDDESK_KEYSTORE_BASE64, FOLDDESK_KEYSTORE_PASSWORD, FOLDDESK_KEY_ALIAS, FOLDDESK_KEY_PASSWORD). Nothing was published."
+            echo "### No release published: the 'release' environment has no signing secrets yet." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Build release APK (private key)
@@ -155,18 +228,18 @@ jobs:
           head -1 badging.txt
           if grep -q "application-debuggable" badging.txt; then echo "Release APK is debuggable"; exit 1; fi
           grep -q "launchable-activity: name='com.folddesk.os.MainActivity'" badging.txt
-          # Play Protect blocks sideloaded installs (India and other regions) of apps declaring these; never ship them.
+          # Play Protect blocks sideloaded installs (India and other regions) of apps declaring some of these; never ship them.
           MANIFEST=$("$BT/aapt2" dump xmltree "$APK" --file AndroidManifest.xml)
           for p in BIND_NOTIFICATION_LISTENER_SERVICE BIND_ACCESSIBILITY_SERVICE RECEIVE_SMS READ_SMS QUERY_ALL_PACKAGES MANAGE_EXTERNAL_STORAGE; do
             if echo "$MANIFEST" | grep -q "$p"; then echo "APK declares $p, which FoldDesk must not ship"; exit 1; fi
           done
           echo "cert=$CERT" >> "$GITHUB_OUTPUT"
 
-      - name: Publish one signed APK as a GitHub Release (main only)
-        if: steps.keystore.outputs.signed == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      - name: Publish one signed APK as a GitHub Release
+        if: steps.keystore.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.name }}
+          VERSION: ${{ needs.verify.outputs.version }}
           CERT: ${{ steps.verify.outputs.cert }}
         run: |
           TAG="v${VERSION}-build${GITHUB_RUN_NUMBER}"
@@ -183,18 +256,10 @@ jobs:
             echo "APK SHA-256: \`$SHA\`"
             echo "Signing certificate SHA-256: \`$CERT\`"
             echo
-            echo "Built automatically from ${GITHUB_SHA} after unit tests and lint passed. Signed with FoldDesk's private release key."
+            echo "Built automatically from ${GITHUB_SHA} (main) after unit tests, lintDebug and lintRelease passed. Signed with FoldDesk's private release key."
           } >> release-notes.md
-          gh release create "$TAG" "$OUT" "$OUT.sha256" \
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" "$OUT" "$OUT.sha256" \
             --target "$GITHUB_SHA" --latest \
             --title "FoldDesk OS ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
             --notes-file release-notes.md
           echo "### Published $TAG — SHA-256 \`$SHA\`" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload release APK artifact
-        if: steps.keystore.outputs.signed == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: FoldDeskOS-${{ steps.version.outputs.name }}-release-apk
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: warn

@@ -6,6 +6,7 @@
 - **Release evidence:** each release includes the APK's SHA-256 (`.sha256` file and notes) and the signing-certificate SHA-256. Test results and the lint report are published with each CI run.
 - **Updater:** checks the downloaded APK against the release's SHA-256; explains clearly when an update uses a new signing key.
 - **OneDrive:** sign-in tokens are stored only in encrypted storage. If the phone's encrypted storage fails, FoldDesk refuses to save the sign-in and explains why (it used to fall back to unencrypted storage). Tokens left unencrypted by older versions are moved into encrypted storage, or deleted if that isn't possible.
+- **CI split (security):** a read-only `verify` job (tests, lintDebug, debug build) runs for pull requests and never references signing secrets; a separate `release` job runs only on `main` (push or manual run on main), in the protected `release` environment, adds `lintRelease`, and is the only place the signing secrets are used and releases are created.
 - **Labels:** stale "v1.2" labels removed from the README, workflow, artifacts and the sample document.
 
 ## 1.20.0
