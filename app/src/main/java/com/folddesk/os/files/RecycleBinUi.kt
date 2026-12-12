@@ -77,7 +77,9 @@ data class BinRow(
     val location: String,
     val deleted: String,
     val size: String,
-    val availability: RestoreAvailability
+    val availability: RestoreAvailability,
+    /** For "Needs recovery": where the item is now and what didn't finish. */
+    val recoveryNote: String? = null
 )
 
 data class MediaRow(val key: String, val name: String, val folder: String, val expires: String, val size: String, val mime: String)
@@ -166,20 +168,26 @@ fun RecycleBinView(
     fun restore(items: List<ListedEntry>, target: RestoreTarget) {
         busy = true
         scope.launch {
-            var ok = 0; var renamed = 0; val missing = mutableListOf<RecycledEntry>(); var unavailable = 0; var failed = 0
+            var ok = 0; var renamed = 0; val missing = mutableListOf<RecycledEntry>(); var unavailable = 0
+            val kept = mutableListOf<String>(); val recovery = mutableListOf<String>(); val failed = mutableListOf<String>()
             items.forEach { l ->
                 when (val r = bin.restore(l.entry, target)) {
                     is RestoreResult.Restored -> { ok++; if (r.renamed) renamed++ }
                     RestoreResult.FolderMissing -> missing += l.entry
                     RestoreResult.LocationUnavailable -> unavailable++
-                    RestoreResult.ItemMissing -> failed++
-                    is RestoreResult.Failed -> failed++
+                    RestoreResult.ItemMissing -> failed += "${l.entry.name}: it's no longer in the Recycle Bin"
+                    is RestoreResult.KeptInBin -> kept += "${l.entry.name}: ${r.reason}"
+                    is RestoreResult.NeedsRecovery -> recovery += "${l.entry.name}: ${r.reason}"
+                    is RestoreResult.Failed -> failed += "${l.entry.name}: ${r.reason}"
                 }
             }
+            // Only verified restores are reported as restored.
             val parts = buildList {
                 if (ok > 0) add("Restored $ok item(s)" + if (renamed > 0) " ($renamed renamed so nothing was overwritten)" else "")
                 if (unavailable > 0) add("$unavailable on a location that isn't available (plug the drive back in)")
-                if (failed > 0) add("$failed couldn't be restored")
+                if (kept.isNotEmpty()) add("Not restored, still in the Recycle Bin: " + kept.joinToString("; "))
+                if (recovery.isNotEmpty()) add("Needs recovery (see the item in the Recycle Bin, then tap Restore to try again): " + recovery.joinToString("; "))
+                if (failed.isNotEmpty()) add("Not restored: " + failed.joinToString("; "))
             }
             if (parts.isNotEmpty()) onStatusMessage(parts.joinToString(". ") + ".")
             sel = emptySet(); busy = false; reload++
@@ -197,7 +205,10 @@ fun RecycleBinView(
                     location = e.locationLabel(rootLabelOf(e.rootUri)),
                     deleted = ExplorerPolicy.formatDate(e.deletedAt),
                     size = if (e.isDirectory) "Folder" else formatBytes(e.sizeBytes),
-                    availability = l.availability
+                    availability = l.availability,
+                    recoveryNote = e.recovery?.let { r ->
+                        "Left in ${folderLabelOf(r.folderUri)} as \"${nameOfUri(r.currentUri)}\" (should be \"${r.intendedName}\"): ${r.error}. Tap Restore to try again."
+                    }
                 )
             },
             selected = sel,
@@ -304,6 +315,16 @@ fun RecycleBinView(
         )
     }
 }
+
+/** Readable folder from a SAF document URI ("primary:Documents/Reports" → "Documents › Reports"). */
+private fun folderLabelOf(uri: String): String = runCatching {
+    val id = android.provider.DocumentsContract.getDocumentId(Uri.parse(uri))
+    id.substringAfter(':').ifBlank { "the top folder" }.replace("/", " › ")
+}.getOrDefault("its folder")
+
+private fun nameOfUri(uri: String): String = runCatching {
+    android.provider.DocumentsContract.getDocumentId(Uri.parse(uri)).substringAfterLast('/').substringAfter(':')
+}.getOrDefault(uri.substringAfterLast('/'))
 
 private fun formatBytes(b: Long): String = when {
     b <= 0 -> "—"
@@ -519,10 +540,13 @@ private fun BinItemRow(r: BinRow, selected: Boolean, wide: Boolean, onToggle: ()
             if (!wide) Text("Deleted ${r.deleted} · ${r.size}", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             if (status != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(12.dp))
+                val c = if (status == RestoreAvailability.NEEDS_RECOVERY) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
+                Icon(Icons.Default.Warning, contentDescription = null, tint = c, modifier = Modifier.size(12.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(status.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                Text(if (status == RestoreAvailability.NEEDS_RECOVERY) "Needs recovery" else status.label,
+                    style = MaterialTheme.typography.labelSmall, color = c, fontWeight = FontWeight.SemiBold)
             }
+            r.recoveryNote?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
         }
         if (wide) {
             Text("Deleted ${r.deleted}", style = MaterialTheme.typography.bodySmall,

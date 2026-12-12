@@ -8,16 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Atomic index file: written to a temporary file, then renamed over the old one. */
-private class FileIndexStore(private val file: File) : RecycleIndexStore {
-    override fun read(): String? = if (file.exists()) file.readText() else null
-    override fun write(text: String) {
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(file)) { file.writeText(text); tmp.delete() }
-    }
-}
-
 /** [RecycleFileOps] through the Storage Access Framework (the folders the user allowed). */
 private class SafRecycleOps(private val context: Context) : RecycleFileOps {
     private val cr get() = context.contentResolver
@@ -46,7 +36,7 @@ private class SafRecycleOps(private val context: Context) : RecycleFileOps {
         return dir.uri.toString()
     }
 
-    private fun children(folderUri: String): List<BinFile> = runCatching {
+    override fun listChildren(folderUri: String): List<BinFile> = runCatching {
         val uri = Uri.parse(folderUri)
         val docId = DocumentsContract.getDocumentId(uri)
         val q = DocumentsContract.buildChildDocumentsUriUsingTree(uri, docId)
@@ -67,26 +57,28 @@ private class SafRecycleOps(private val context: Context) : RecycleFileOps {
         out
     }.getOrDefault(emptyList())
 
-    override fun nameTaken(folderUri: String, name: String): Boolean = children(folderUri).any { it.name == name }
+    override fun findChild(folderUri: String, name: String): String? = listChildren(folderUri).firstOrNull { it.name == name }?.uri
 
-    override fun moveIntoBin(itemUri: String, itemName: String, parentUri: String, binFolderUri: String, binName: String): String? {
-        val item = Uri.parse(itemUri)
-        val renamed = runCatching { DocumentsContract.renameDocument(cr, item, binName) }.getOrNull() ?: item
-        val moved = runCatching { DocumentsContract.moveDocument(cr, renamed, Uri.parse(parentUri), Uri.parse(binFolderUri)) }.getOrNull()
-        if (moved == null && renamed != item) runCatching { DocumentsContract.renameDocument(cr, renamed, itemName) }
-        return moved?.toString()
-    }
+    override fun nameOf(uri: String): String? = runCatching {
+        DocumentFile.fromSingleUri(context, Uri.parse(uri))?.takeIf { it.exists() }?.name
+    }.getOrNull()
 
-    override fun moveOutOfBin(binItemUri: String, binFolderUri: String, destFolderUri: String, finalName: String): Boolean {
-        val moved = runCatching { DocumentsContract.moveDocument(cr, Uri.parse(binItemUri), Uri.parse(binFolderUri), Uri.parse(destFolderUri)) }.getOrNull()
-            ?: return false
-        runCatching { DocumentsContract.renameDocument(cr, moved, finalName) }
-        return true
-    }
+    /** renameDocument returns null or throws when the provider refuses; both mean "not renamed". */
+    override fun rename(uri: String, newName: String): String? =
+        runCatching { DocumentsContract.renameDocument(cr, Uri.parse(uri), newName) }.getOrNull()?.toString()
+
+    override fun move(uri: String, fromFolderUri: String, toFolderUri: String): String? =
+        runCatching { DocumentsContract.moveDocument(cr, Uri.parse(uri), Uri.parse(fromFolderUri), Uri.parse(toFolderUri)) }.getOrNull()?.toString()
 
     override fun delete(uri: String): Boolean = runCatching { DocumentsContract.deleteDocument(cr, Uri.parse(uri)) }.getOrDefault(false)
 
-    override fun listBin(binFolderUri: String): List<BinFile> = children(binFolderUri)
+    override fun knownRoots(): Collection<String> = runCatching {
+        // Local storage only (phone, USB, SD): cheap to check. Cloud folders aren't scanned here.
+        cr.persistedUriPermissions.filter {
+            it.isWritePermission && it.uri.pathSegments.firstOrNull() == "tree" &&
+                it.uri.authority == "com.android.externalstorage.documents"
+        }.map { it.uri.toString() }
+    }.getOrDefault(emptyList())
 }
 
 /**
@@ -95,7 +87,7 @@ private class SafRecycleOps(private val context: Context) : RecycleFileOps {
  * allowed folder. Some cloud folders don't support moving; those items can only be deleted permanently.
  */
 class RecycleBin(private val context: Context) {
-    private val core = RecycleBinCore(FileIndexStore(File(context.filesDir, "recycle_bin.json")), SafRecycleOps(context))
+    private val core = RecycleBinCore(AtomicIndexFile(File(context.filesDir, "recycle_bin.json")), SafRecycleOps(context))
     private val prefs get() = context.getSharedPreferences("recycle_bin", Context.MODE_PRIVATE)
 
     /** Days after which items are deleted for good; 0 = keep until the user empties the bin (the default). */

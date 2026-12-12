@@ -15,6 +15,8 @@
 - **Delete permanently** and **Empty FoldDesk bin** both ask for confirmation; emptying never touches Android's or Samsung's trash.
 - Optional retention: keep until emptied (default), 30 or 60 days.
 - Data safety: items on an unplugged drive are kept (they used to be dropped from the list); an item moved into the bin just before FoldDesk was stopped is recovered on the next start.
+- Restore and delete are transactions: the intent is saved before any file is touched, a restore counts only once the item is verified in its folder with its final name, a half-done step is undone, and anything that can't be undone is kept as **Needs recovery** (where it is, what it should be called, what went wrong) with Restore to retry. A reported failure is checked against where the item really is.
+- The bin's index is written crash-safely (flushed to disk, then atomically renamed); an interrupted write leaves the previous index intact.
 - File Explorer's Delete dialog now leads with **Move to Recycle Bin**.
 
 **Tests**: unit tests for drive-state mapping, settings fallback, URI-on-drive detection and every Recycle Bin path (recycle → restore, name clash, missing folder, delete permanently, empty, unplugged drive, retention, failures, process death, index from 1.20.2); Robolectric UI tests and screenshots at phone and unfolded sizes, rotation and activity recreation.
