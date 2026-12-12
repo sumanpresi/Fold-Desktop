@@ -549,10 +549,17 @@ fun DesktopShellScreen(
                         else -> 84.dp
                     }
                     val tileH = (deskIconDp + 66).dp
-                    val appByKey = desktopItems.associateBy { it.key }
+                    // The built-in Calculator opens the phone's calculator; when that app is on the desktop too,
+                    // showing both looks like a duplicate, so the built-in one is hidden.
+                    val calculatorPkgs = setOf("com.sec.android.app.popupcalculator", "com.google.android.calculator", "com.android.calculator2")
+                    val hasPhoneCalc = desktopItems.any { it is AppRef.Android && it.packageName in calculatorPkgs }
+                    val shownDesktopItems = desktopItems.filterNot {
+                        hasPhoneCalc && it is AppRef.Tool && it.type == InternalAppType.CALCULATOR
+                    }
+                    val appByKey = shownDesktopItems.associateBy { it.key }
                     val driveByKey = drives.associateBy { it.key }
                     val systemIcons = if (win11Shell) listOf(THIS_PC_KEY, RECYCLE_BIN_KEY) else emptyList()
-                    val iconKeys = systemIcons + desktopItems.map { it.key } + drives.map { it.key } + "add_app_tile"
+                    val iconKeys = systemIcons + shownDesktopItems.map { it.key } + drives.map { it.key } + "add_app_tile"
                     val savedPositions = remember(preferences.desktopIconPositionsRaw, preferences.activeWorkspaceId) {
                         viewModel.iconPositions(preferences.desktopIconPositionsRaw, preferences.activeWorkspaceId)
                     }
@@ -569,7 +576,25 @@ fun DesktopShellScreen(
                             else viewModel.pushNotification("Only apps can be pinned to the taskbar.")
                         },
                         onDragOverTaskbar = { pinDropHover = it },
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                        keepVisible = setOf("add_app_tile"),
+                        moreTile = { overflow ->
+                            DesktopMoreTile(
+                                count = overflow.size,
+                                iconSizeDp = deskIconDp,
+                                items = overflow.mapNotNull { key ->
+                                    val ref = appByKey[key]
+                                    val drive = driveByKey[key]
+                                    when {
+                                        ref != null -> viewModel.labelFor(ref) to { viewModel.launchApp(ref) }
+                                        key == THIS_PC_KEY -> "This PC" to { viewModel.openThisPc() }
+                                        key == RECYCLE_BIN_KEY -> "Recycle Bin" to { viewModel.openRecycleBin() }
+                                        drive != null -> drive.label to { viewModel.openDrive(drive)?.let(onRequestDriveAccess); Unit }
+                                        else -> null
+                                    }
+                                }
+                            )
+                        }
                     ) { key ->
                         val ref = appByKey[key]
                         val drive = driveByKey[key]
@@ -1556,6 +1581,29 @@ private val pinnedNumberKeys = listOf(
 
 private const val THIS_PC_KEY = "sys:this_pc"
 private const val RECYCLE_BIN_KEY = "sys:recycle_bin"
+
+/** The last desktop cell when not every icon fits: opens a list of the icons that didn't fit. */
+@Composable
+private fun DesktopMoreTile(count: Int, iconSizeDp: Int, items: List<Pair<String, () -> Unit>>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        DesktopTileFrame(label = "More ($count)", iconSizeDp = iconSizeDp, onClick = { open = true }, onLongClick = { open = true }) {
+            Icon(Icons.Default.Apps, contentDescription = null, tint = Color.White, modifier = Modifier.size((iconSizeDp * 0.9f).dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            items.forEach { (label, action) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })
+            }
+            HorizontalDivider()
+            Text(
+                "Tip: remove icons you don't use (long-press) to bring these back.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).then(Modifier.width(260.dp))
+            )
+        }
+    }
+}
 
 @Composable
 private fun DesktopSystemTile(
