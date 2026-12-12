@@ -513,7 +513,7 @@ fun ExplorerWindow(
                     modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())
                 ) {
                     Box {
-                        ToolbarButton(Icons.Default.Add, "New", enabled = currentDoc != null, showLabel = true) { showNewMenu = true }
+                        ToolbarButton(Icons.Default.Add, "New", enabled = currentDoc != null, showLabel = !narrow) { showNewMenu = true }
                         DropdownMenu(expanded = showNewMenu, onDismissRequest = { showNewMenu = false }) {
                             DropdownMenuItem(text = { Text("Folder") }, leadingIcon = { Icon(Icons.Default.Folder, null, tint = FolderYellow) },
                                 onClick = { showNewMenu = false; newItemName = "New folder"; newItemDialog = true })
@@ -537,7 +537,7 @@ fun ExplorerWindow(
                     }
                     VerticalDivider(Modifier.height(24.dp).padding(horizontal = 6.dp))
                     Box {
-                        ToolbarButton(Icons.Default.SwapVert, "Sort", enabled = !isVirtual, showLabel = true) { showSortMenu = true }
+                        ToolbarButton(Icons.Default.SwapVert, "Sort", enabled = !isVirtual, showLabel = !narrow) { showSortMenu = true }
                         DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                             listOf(ExplorerSortField.NAME to "Name", ExplorerSortField.DATE to "Date modified", ExplorerSortField.TYPE to "Type", ExplorerSortField.SIZE to "Size").forEach { (f, l) ->
                                 DropdownMenuItem(text = { Text((if (sortField == f) "• " else "   ") + l) }, onClick = { sortField = f; showSortMenu = false })
@@ -1517,7 +1517,7 @@ private fun ToolbarButton(icon: ImageVector, label: String, enabled: Boolean, sh
         Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
         if (showLabel) {
             Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha), maxLines = 1, softWrap = false)
         }
     }
 }
@@ -1941,11 +1941,18 @@ private fun RecycleBinView(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-            ToolbarButton(Icons.Default.RestoreFromTrash, "Restore", enabled = sel.isNotEmpty(), showLabel = true) { restoreChosen() }
-            ToolbarButton(Icons.Default.Delete, "Delete permanently", enabled = sel.isNotEmpty(), showLabel = true) { deleteChosen() }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { confirmEmpty = true }, enabled = total > 0) { Text("Empty Recycle bin") }
+        // In a narrow window the labels used to wrap letter by letter ("E m p t y…") and push the list out of view.
+        // Below 560dp the buttons show icons only, and the Empty button text stays on one line.
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val wide = maxWidth >= 560.dp
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                ToolbarButton(Icons.Default.RestoreFromTrash, "Restore", enabled = sel.isNotEmpty(), showLabel = wide) { restoreChosen() }
+                ToolbarButton(Icons.Default.Delete, "Delete permanently", enabled = sel.isNotEmpty(), showLabel = wide) { deleteChosen() }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { confirmEmpty = true }, enabled = total > 0) {
+                    Text(if (wide) "Empty Recycle bin" else "Empty bin", maxLines = 1, softWrap = false)
+                }
+            }
         }
         HorizontalDivider()
         if (PhoneTrash.supported && !phoneAllowed) {
@@ -1962,8 +1969,12 @@ private fun RecycleBinView(
             }
         }
         if (entries == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("Loading…") }
-        else if (total == 0) Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            com.folddesk.os.ui.theme.Win11RecycleBinIcon(72.dp)
+        // Scrolls in a short window, so the text and the Trash buttons are never cut off.
+        else if (total == 0) Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+        ) {
+            com.folddesk.os.ui.theme.Win11RecycleBinIcon(56.dp)
             Text("Nothing here.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
             Text(
                 (if (phoneAllowed) "Files deleted in File Explorer or in Android's shared Trash would show here. "

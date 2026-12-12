@@ -204,10 +204,10 @@ fun DesktopTaskbar(
                 1.dp,
                 if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
             ),
-            modifier = Modifier.clickable(onClick = onClick)
+            modifier = Modifier.clickable(onClick = onClick).semantics { contentDescription = label }
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = chipVPad),
+                modifier = Modifier.padding(horizontal = if (compact) 8.dp else 10.dp, vertical = chipVPad),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -217,8 +217,10 @@ fun DesktopTaskbar(
                     tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (dimmed) 0.6f else 1f)
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(
+                // On the narrow (folded) screen the open windows show as icons only, as on Windows, so a
+                // half-cut title never runs into the battery and clock.
+                if (!compact) Spacer(Modifier.width(6.dp))
+                if (!compact) Text(
                     text = label,
                     color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (dimmed) 0.6f else 1f),
@@ -231,7 +233,8 @@ fun DesktopTaskbar(
         }
     }
 
-    Surface(
+    com.folddesk.os.ui.theme.DarkChromeIf(!pinDropHover && com.folddesk.os.ui.theme.LocalShellStyle.current == "windows11") {
+Surface(
         tonalElevation = 8.dp,
         color = if (pinDropHover) MaterialTheme.colorScheme.primaryContainer else when (com.folddesk.os.ui.theme.LocalShellStyle.current) {
             "win11light" -> MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
@@ -522,6 +525,7 @@ fun DesktopTaskbar(
                 }
             }
         }
+    }
     }
 }
 

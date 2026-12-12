@@ -301,6 +301,11 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         customTitle: String? = null,
         payload: WindowPayload = WindowPayload()
     ) {
+        // Calculator opens the phone's own calculator (Samsung, or Google's) as a pop-up. FoldDesk's built-in
+        // one is used only on phones without a calculator app.
+        if (appType == InternalAppType.CALCULATOR) {
+            phoneCalculatorPackage()?.let { launchApp(AppRef.Android(it), popup = true); return }
+        }
         val (w, h) = _deskSizeDp.value
         val created = windowEngine.createWindow(
             existing = _windows.value,
@@ -796,6 +801,12 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
      * Opens any app. Built-in tools open as a floating FoldDesk window on the current desktop; Android apps
      * open in Samsung pop-up view (or full screen when [popup] is false or pop-ups are switched off).
      */
+    private fun phoneCalculatorPackage(): String? {
+        val pm = getApplication<android.app.Application>().packageManager
+        return listOf("com.sec.android.app.popupcalculator", "com.google.android.calculator", "com.android.calculator2")
+            .firstOrNull { runCatching { pm.getLaunchIntentForPackage(it) != null }.getOrDefault(false) }
+    }
+
     fun launchApp(ref: AppRef, popup: Boolean = preferences.value.androidAppsAsPopup) {
         when (ref) {
             is AppRef.Tool -> if (ref.type == InternalAppType.FILE_MANAGER) openFolderApp() else openWindow(ref.type)
