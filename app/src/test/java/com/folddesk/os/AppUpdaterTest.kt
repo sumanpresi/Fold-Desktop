@@ -56,4 +56,21 @@ class AppUpdaterTest {
         assertEquals("1.19.3", AppUpdater.versionFromTag("v1.19.3-build104"))
         assertNull(AppUpdater.buildFromTag("v1.19.3"))
     }
+
+    @Test
+    fun sha256FileIsFoundAndParsed() {
+        val json = sample.replace("\"assets\": [", "\"assets\": [ { \"name\": \"FoldDeskOS-1.20.0.apk.sha256\", \"size\": 90, \"browser_download_url\": \"https://x/FoldDeskOS-1.20.0.apk.sha256\" },")
+        val r = AppUpdater.parseRelease(json)!!
+        assertTrue(r.apkUrl.endsWith(".apk"))
+        assertEquals("https://x/FoldDeskOS-1.20.0.apk.sha256", r.sha256Url)
+        val hex = "A".repeat(64)
+        assertEquals("a".repeat(64), AppUpdater.parseSha256("$hex  FoldDeskOS-1.20.0.apk\n"))
+        assertNull(AppUpdater.parseSha256("not a hash"))
+    }
+
+    @Test
+    fun sha256OfFile() {
+        val f = java.io.File.createTempFile("fd", ".bin").apply { writeText("abc"); deleteOnExit() }
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", AppUpdater.sha256Of(f))
+    }
 }

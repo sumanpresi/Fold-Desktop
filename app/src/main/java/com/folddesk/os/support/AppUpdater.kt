@@ -34,7 +34,9 @@ data class ReleaseInfo(
     val apkUrl: String,
     val apkSize: Long,
     val notes: String,
-    val pageUrl: String
+    val pageUrl: String,
+    /** URL of the "<apk>.sha256" file published next to the APK (v1.20.1+), if any. */
+    val sha256Url: String? = null
 ) {
     val label: String get() = "$version (build $build)"
 }
@@ -96,7 +98,10 @@ object AppUpdater {
             apkUrl = apk.str("browser_download_url") ?: return null,
             apkSize = apk["size"]?.jsonPrimitive?.longOrNull ?: -1L,
             notes = obj.str("body").orEmpty().trim(),
-            pageUrl = obj.str("html_url") ?: "https://github.com/$REPO/releases"
+            pageUrl = obj.str("html_url") ?: "https://github.com/$REPO/releases",
+            sha256Url = obj["assets"]?.jsonArray?.map { it.jsonObject }
+                ?.firstOrNull { (it.str("name") ?: "").endsWith(".apk.sha256", ignoreCase = true) }
+                ?.str("browser_download_url")
         )
     }.getOrNull()
 
@@ -168,6 +173,7 @@ object AppUpdater {
             val file = updateFile(appContext)
             val result = runCatching {
                 download(release, file)
+                checkSha256(release, file)
                 verify(appContext, file, release)
             }
             result.onSuccess {
@@ -221,6 +227,33 @@ object AppUpdater {
         }
     }
 
+    /** First 64 hex characters of a "<sha256>  <file name>" line, or null. */
+    fun parseSha256(text: String): String? =
+        Regex("""\b([0-9a-fA-F]{64})\b""").find(text)?.groupValues?.get(1)?.lowercase()
+
+    fun sha256Of(file: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** If the release publishes a SHA-256 file, the download must match it exactly. */
+    private fun checkSha256(release: ReleaseInfo, file: File) {
+        val url = release.sha256Url ?: return
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000; readTimeout = 20_000
+            setRequestProperty("User-Agent", "FoldDesk-Updater")
+        }
+        val expected = try {
+            if (conn.responseCode !in 200..299) error("couldn't read the release's SHA-256 file")
+            parseSha256(conn.inputStream.bufferedReader().use { it.readText() }) ?: error("the release's SHA-256 file is empty")
+        } finally { conn.disconnect() }
+        if (sha256Of(file) != expected) error("the downloaded APK doesn't match the release's SHA-256, so it wasn't installed")
+    }
+
     /** Refuses an APK that isn't FoldDesk, isn't newer, or is signed with a different key (Android would reject it). */
     private fun verify(context: Context, file: File, release: ReleaseInfo) {
         val pm = context.packageManager
@@ -234,7 +267,7 @@ object AppUpdater {
         val newSigs = archive.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
         val oldSigs = installed.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
         if (!newSigs.isNullOrEmpty() && !oldSigs.isNullOrEmpty() && newSigs != oldSigs) {
-            error("this build is signed with a different key, so Android would refuse to install it over your FoldDesk")
+            throw KeyChangedException()
         }
     }
 
@@ -271,6 +304,12 @@ object AppUpdater {
         runCatching { context.startActivity(intent) }
             .onFailure { _state.value = UpdateState.Error("Couldn't open the installer: ${friendly(it)}", release) }
     }
+
+    /** The release is signed with another key (FoldDesk moved to a private key in v1.20.1). */
+    class KeyChangedException : IllegalStateException(
+        "this version is signed with FoldDesk's new private key, so Android can't install it over this one. " +
+            "Save a backup (Settings → Backup & restore), uninstall FoldDesk once, then install the new APK from GitHub and restore."
+    )
 
     private fun friendly(t: Throwable): String = when (t) {
         is java.net.UnknownHostException -> "no internet connection"

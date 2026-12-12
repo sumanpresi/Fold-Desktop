@@ -402,6 +402,7 @@ fun ExplorerWindow(
         if (com.folddesk.os.onedrive.OneDriveAuth.clientId(context) == null) {
             oneDriveIdInput = ""; showOneDriveSetup = true; return
         }
+        com.folddesk.os.onedrive.OneDriveAuth.secureStorageProblem(context)?.let { onStatusMessage(it); return }
         if (com.folddesk.os.onedrive.OneDriveAuth.begin(context))
             onStatusMessage("Sign in with Microsoft in the browser. You'll come back here when it's done.")
         else onStatusMessage("Couldn't open the browser for the Microsoft sign-in.")

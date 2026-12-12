@@ -26,7 +26,7 @@ android {
         targetSdk = 35
         // CI passes its run number so every APK is a newer version than the last.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
-        versionName = "1.20.0"
+        versionName = "1.20.1"
         buildConfigField("String", "BUILD_LABEL", "\"build ${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -67,9 +67,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Without a private release key in CI secrets, sign with the shared key so the optimised,
-            // non-debuggable APK still installs over the debug builds Suman already has (same key + package).
-            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else signingConfigs.getByName("sharedDebug")
+            // Public releases are signed only with the private key from CI secrets (v1.20.1+). The shared key in
+            // the repo is public, so it is never used for a release; without secrets the release APK is unsigned
+            // and CI does not publish it.
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
         }
     }
 
@@ -87,9 +88,12 @@ android {
     }
 
     lint {
-        abortOnError = false
+        // Quality gate: lint errors fail the build, so no release is published with them.
+        abortOnError = true
         checkReleaseBuilds = true
         htmlReport = true
+        textReport = true
+        textOutput = file("build/reports/lint-results-debug.txt")
     }
 
     compileOptions {
