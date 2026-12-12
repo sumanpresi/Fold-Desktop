@@ -152,6 +152,7 @@ import com.folddesk.os.windowmanager.InternalAppType
 import com.folddesk.os.windowmanager.WindowLayoutMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -215,6 +216,42 @@ fun DesktopShellScreen(
     var pinDropHover by remember { mutableStateOf(false) }
     val drives by viewModel.drives.collectAsState()
     val storageLocationsVersion by viewModel.storageLocationsVersion.collectAsState()
+
+    // ---- Report bug & Update ----
+    val supportScope = androidx.compose.runtime.rememberCoroutineScope()
+    val bugDraft by com.folddesk.os.support.BugReporter.draft.collectAsState()
+    var pendingCrash by remember { mutableStateOf(com.folddesk.os.support.BugReporter.pendingCrash(context)) }
+    // Check GitHub for a newer FoldDesk once per start (quietly; the banner appears only if there is one).
+    LaunchedEffect(Unit) { com.folddesk.os.support.AppUpdater.autoCheck(context) }
+    fun describeScreenForReport(): String = buildString {
+        val d = viewModel.displayState.value
+        val p = viewModel.preferences.value
+        appendLine("Screen: ${d.widthDp.toInt()} x ${d.heightDp.toInt()} dp, ${if (d.isLandscape) "landscape" else "portrait"}, ${d.formFactor.name}, posture ${d.posture.name}")
+        appendLine("Hinge: ${d.hingeGeometryDp ?: "none"}; DeX: ${d.isDexLikely}; mouse/keyboard: ${d.hasExternalPointerOrKeyboard}")
+        appendLine("Style: ${p.shellStyle}, theme ${p.themeMode}, input ${p.inputUiMode} (effective ${d.resolveEffectiveInputMode(p.inputUiMode)}), UI scale ${p.uiScale}, immersive ${p.immersiveMode}")
+        appendLine("Desktop: page ${viewModel.activePage.value + 1} of ${viewModel.totalPages.value}, layout ${viewModel.layoutMode.value}")
+        val ws = viewModel.windows.value
+        appendLine("Open windows (${ws.size}), front first:")
+        if (ws.isEmpty()) appendLine("  (none)")
+        ws.sortedByDescending { it.zIndex }.forEach { w ->
+            val r = w.rect
+            val flags = listOfNotNull(
+                "minimized".takeIf { w.isMinimized }, "maximized".takeIf { w.isMaximized },
+                "page ${w.pageIndex + 1}", w.lifecycleState.name.lowercase()
+            ).joinToString(", ")
+            appendLine("  - ${w.title} [${w.appType}] at $r ($flags)")
+        }
+    }
+    fun startBugReport() {
+        showStartMenu = false
+        showDesktopContextMenu = false
+        supportScope.launch {
+            // Let the menu close first so the screenshot shows the problem, not the menu.
+            delay(450)
+            val shot = (context as? android.app.Activity)?.let { com.folddesk.os.support.BugReporter.captureScreen(it) }
+            com.folddesk.os.support.BugReporter.draft.value = com.folddesk.os.support.BugReportDraft(shot, describeScreenForReport())
+        }
+    }
 
     // Attached USB drives / SD cards: check every few seconds (cheap; no broadcast permission needed).
     LaunchedEffect(Unit) {
@@ -690,6 +727,10 @@ fun DesktopShellScreen(
                         onClick = { showDesktopContextMenu = false; showDefaultApps = true }
                     )
                     DropdownMenuItem(
+                        text = { Text("Report a bug") },
+                        onClick = { startBugReport() }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Desktop Settings") },
                         onClick = { showDesktopContextMenu = false; viewModel.openWindow(InternalAppType.SETTINGS) }
                     )
@@ -935,7 +976,8 @@ fun DesktopShellScreen(
                                     onOpenAddApps = { showAddAppDialog = true },
                                     onSetShellStyle = { viewModel.setShellStyle(it) },
                                     onExportBackup = onExportBackup,
-                                    onImportBackup = onImportBackup
+                                    onImportBackup = onImportBackup,
+                                    onReportBug = { startBugReport() }
                                 )
                             }
                         }
@@ -985,9 +1027,12 @@ fun DesktopShellScreen(
                             showStartMenu = false
                         },
                         iconProvider = ::appIconFor,
-                        modifier = Modifier.align(Alignment.BottomStart).zIndex(OVERLAY_Z + 2f)
+                        modifier = Modifier.align(Alignment.BottomStart).zIndex(OVERLAY_Z + 2f),
+                        onReportBug = { startBugReport() }
                     )
                 }
+
+                com.folddesk.os.support.UpdateBanner(Modifier.align(Alignment.TopCenter).zIndex(OVERLAY_Z + 3f))
 
                 if (showWidgets) {
                     // Tap outside to close, like Windows.
@@ -1361,6 +1406,25 @@ fun DesktopShellScreen(
                 onSetPopup = { viewModel.setAndroidAppsAsPopup(it) },
                 onSetHandler = { cat, handler -> viewModel.setDefaultHandler(cat, handler) },
                 onDismiss = { showDefaultApps = false }
+            )
+        }
+
+        bugDraft?.let { d ->
+            com.folddesk.os.support.BugReportDialog(d) { com.folddesk.os.support.BugReporter.draft.value = null }
+        }
+
+        pendingCrash?.let { crash ->
+            com.folddesk.os.support.CrashReportDialog(
+                crashReport = crash,
+                onSend = {
+                    com.folddesk.os.support.BugReporter.clearCrash(context)
+                    pendingCrash = null
+                    supportScope.launch { com.folddesk.os.support.BugReporter.share(context, crash, null) }
+                },
+                onDismiss = {
+                    com.folddesk.os.support.BugReporter.clearCrash(context)
+                    pendingCrash = null
+                }
             )
         }
 

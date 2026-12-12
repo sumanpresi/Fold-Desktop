@@ -70,7 +70,8 @@ fun SettingsWindow(
     onOpenAddApps: () -> Unit = {},
     onSetShellStyle: (String) -> Unit = {},
     onExportBackup: () -> Unit = {},
-    onImportBackup: () -> Unit = {}
+    onImportBackup: () -> Unit = {},
+    onReportBug: () -> Unit = {}
 ) {
     var newProfileName by remember { mutableStateOf("") }
     var newProfileDesc by remember { mutableStateOf("") }
@@ -88,6 +89,10 @@ fun SettingsWindow(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        com.folddesk.os.support.UpdatesSettingsSection(onReportBug = onReportBug)
+
+        HorizontalDivider()
+
         Text("Input Mode & Accessibility Scaling", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
             text = "Effective mode right now: ${displayState.resolveEffectiveInputMode(preferences.inputUiMode).name} (Touch enforces 48dp minimum targets).",

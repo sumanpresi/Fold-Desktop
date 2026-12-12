@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RestartAlt
@@ -167,7 +168,8 @@ fun StartMenuOverlay(
     onOpenNote: (NoteEntity) -> Unit,
     onOpenFile: (Uri, String, String) -> Unit,
     iconProvider: (InternalAppType) -> ImageVector,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onReportBug: () -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     var showAllApps by remember { mutableStateOf(false) }
@@ -390,6 +392,9 @@ Surface(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                IconButton(onClick = onReportBug, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.BugReport, contentDescription = "Report a bug", modifier = Modifier.size(18.dp))
                 }
                 IconButton(onClick = { onOpenTool(InternalAppType.SETTINGS) }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Settings, contentDescription = "Settings", modifier = Modifier.size(18.dp))
