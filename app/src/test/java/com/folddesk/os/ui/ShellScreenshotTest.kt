@@ -202,7 +202,8 @@ class ShellScreenshotTest {
         }
         settle()
         save("14_recycle_bin")
-        compose.onNodeWithText("The Recycle bin is empty.").assertExists()
+        compose.onNodeWithText("Nothing here.").assertExists()
+        compose.onNodeWithText("Open Gallery Trash").assertExists()
         compose.onNodeWithContentDescription("Phone storage").performClick()
         settle()
         save("15_phone_storage")
