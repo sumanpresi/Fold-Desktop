@@ -70,7 +70,7 @@ class AppUpdaterTest {
 
     @Test
     fun sha256OfFile() {
-        val f = java.io.File.createTempFile("fd", ".bin").apply { writeText("abc"); deleteOnExit() }
+        val f = java.io.File.createTempFile("folddesk", ".bin").apply { writeText("abc"); deleteOnExit() }
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", AppUpdater.sha256Of(f))
     }
 }
