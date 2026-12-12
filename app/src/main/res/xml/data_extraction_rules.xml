@@ -3,17 +3,16 @@
      cloud-backup (Google account): settings and the desktop list only. Notes, documents, clipboard and
      browser history (the database) stay on the phone.
      device-transfer (direct phone-to-phone move with Samsung Smart Switch / Android setup, no cloud):
-     everything except the device-bound encrypted preferences, so moving to a new phone keeps your data. -->
+     the database, settings and desktop list. Shared preferences (encrypted keys, sign-in tokens) are never
+     included, because they only work on the phone that created them. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="file" path="datastore/" />
         <include domain="file" path="cloud_backup/" />
-        <exclude domain="sharedpref" path="folddesk_secure_prefs.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="." />
         <include domain="file" path="datastore/" />
         <include domain="file" path="cloud_backup/" />
-        <exclude domain="sharedpref" path="folddesk_secure_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

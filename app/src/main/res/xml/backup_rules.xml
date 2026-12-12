@@ -2,9 +2,8 @@
 <!-- Google backup (Android 11 and older). Privacy policy (since v1.9.2):
      - Sent: FoldDesk settings (DataStore) and a small desktop list (cloud_backup/desktops.json).
      - NOT sent: the database (notes, documents, clipboard history, browser history, tasks, calendar),
-       and the encrypted secure preferences. Use Settings > Backup & restore for a full, private backup file. -->
+       and no shared preferences at all (so no encrypted keys or sign-in tokens). Use Settings > Backup & restore for a full, private backup file. -->
 <full-backup-content>
     <include domain="file" path="datastore/" />
     <include domain="file" path="cloud_backup/" />
-    <exclude domain="sharedpref" path="folddesk_secure_prefs.xml" />
 </full-backup-content>
