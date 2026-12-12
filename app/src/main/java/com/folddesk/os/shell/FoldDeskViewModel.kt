@@ -164,22 +164,39 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             _layoutMode.value = loaded.layoutMode
             _splitRatio.value = loaded.splitRatio
             _activePage.value = loaded.activePage
-            if (loaded.windows.isNotEmpty()) {
+            // FoldDesk starts on a clean desktop, like Windows. The last session's windows come back only when
+            // "Reopen my windows when FoldDesk starts" is on (Settings). No sample apps are opened.
+            if (loaded.windows.isNotEmpty() && prefs.reopenWindowsAtStart) {
                 val (w, h) = _deskSizeDp.value
                 val clamped = windowEngine.clampToBounds(loaded.windows, w, h)
                 updateWindowsWithLifecycle(clamped)
             } else {
-                val (w, h) = _deskSizeDp.value
-                var list = windowEngine.createWindow(emptyList(), InternalAppType.NOTES, w, h)
-                list = windowEngine.createWindow(list, InternalAppType.TEXT_EDITOR, w, h)
-                val arranged = windowEngine.arrangeLayout(list, _layoutMode.value, w, h, deskHinge(), _splitRatio.value)
-                updateWindowsWithLifecycle(arranged)
-                persistCurrentWorkspace()
+                updateWindowsWithLifecycle(emptyList())
+                if (loaded.windows.isNotEmpty()) persistCurrentWorkspace()
             }
+            // Earlier versions added a new "Welcome.md" / "Quick Note" every time the editor opened; tidy them up.
+            launch(kotlinx.coroutines.Dispatchers.IO) { removeDuplicateSamples() }
             _installedApps.value = runCatching { appLauncherRepository.loadInstalledApps() }.getOrDefault(emptyList())
             refreshWorkspaceSnapshots()
         }
     }
+
+    /** Keeps one copy of the sample "Welcome.md" document and "Quick Note", deleting the identical extras. */
+    private suspend fun removeDuplicateSamples() = runCatching {
+        val docs = database.editorDocumentDao().observeAll().first()
+            .filter {
+                it.title == "Welcome.md" && it.linkedUri == null && it.content == "# FoldDesk OS v1.2 Editor\n\nWrite plain text or " +
+                    "**Markdown** here. Saves use atomic optimistic locking so concurrent windows never silently overwrite each other."
+            }
+            .sortedBy { it.updatedAt }
+        docs.drop(1).forEach { database.editorDocumentDao().delete(it) }
+        val notes = database.noteDao().observeAll().first()
+            .filter { it.title == "Quick Note" && it.content == "Welcome to FoldDesk OS Notes. Everything is stored locally on your device." }
+            .sortedBy { it.id }
+        notes.drop(1).forEach { database.noteDao().delete(it) }
+    }
+
+    fun setReopenWindowsAtStart(enabled: Boolean) = viewModelScope.launch { preferencesStore.setReopenWindowsAtStart(enabled) }
 
     private fun updateWindowsWithLifecycle(updated: List<DesktopWindow>, targetPage: Int? = null) {
         val total = windowEngine.totalPages(updated)

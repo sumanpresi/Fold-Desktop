@@ -60,6 +60,7 @@ fun SettingsWindow(
     onSetInputUiMode: (InputUiMode) -> Unit,
     onSetUiScale: (Float) -> Unit,
     onSetAutoHideTaskbar: (Boolean) -> Unit,
+    onSetReopenWindowsAtStart: (Boolean) -> Unit = {},
     onTogglePinnedApp: (InternalAppType) -> Unit,
     onSelectWorkspace: (String) -> Unit,
     onCreateWorkspace: (String, String) -> Unit,
@@ -249,6 +250,14 @@ fun SettingsWindow(
         ) {
             Text("Auto-Hide Taskbar (tap desktop to reveal)")
             Switch(checked = preferences.autoHideTaskbar, onCheckedChange = onSetAutoHideTaskbar)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Reopen my windows when FoldDesk starts", modifier = Modifier.weight(1f))
+            Switch(checked = preferences.reopenWindowsAtStart, onCheckedChange = onSetReopenWindowsAtStart)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(

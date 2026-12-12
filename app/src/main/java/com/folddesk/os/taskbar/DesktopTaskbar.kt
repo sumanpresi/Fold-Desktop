@@ -116,7 +116,6 @@ object TaskbarLayoutPolicy {
             val suffix = if (list.size > 1) " (${list.size})" else ""
             val statePrefix = when {
                 list.all { it.lifecycleState == WindowLifecycleState.SUSPENDED } -> "[Zz] "
-                allHidden -> "[Min] "
                 else -> ""
             }
             TaskbarGroupItem(
@@ -132,7 +131,6 @@ object TaskbarLayoutPolicy {
     fun formatWindowTabLabel(win: DesktopWindow, totalPages: Int): String {
         val statePrefix = when (win.lifecycleState) {
             WindowLifecycleState.SUSPENDED -> "[Zz] "
-            WindowLifecycleState.MINIMIZED -> "[Min] "
             WindowLifecycleState.BACKGROUND -> "P${win.pageIndex + 1} "
             else -> if (totalPages > 1) "P${win.pageIndex + 1} " else ""
         }

@@ -55,6 +55,7 @@ import com.folddesk.os.storage.NoteEntity
 import com.folddesk.os.windowmanager.WindowPayload
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -147,7 +148,8 @@ fun NotesWindow(
     }
 
     LaunchedEffect(notes.isEmpty()) {
-        if (notes.isEmpty()) {
+        // notes starts empty before the database answers: only add the sample if the database is really empty.
+        if (notes.isEmpty() && noteDao.observeAll().first().isEmpty()) {
             val id = noteDao.upsert(
                 NoteEntity(
                     title = "Quick Note",

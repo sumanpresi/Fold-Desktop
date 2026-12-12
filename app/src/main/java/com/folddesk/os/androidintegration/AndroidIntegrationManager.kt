@@ -218,7 +218,7 @@ class AndroidIntegrationManager(private val context: Context) {
                 setDataAndType(uri, mimeType ?: "*/*")
                 setPackage(packageName)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (popup) addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                if (popup) addFlags(FILE_POPUP_FLAGS)
             }
             if (popup) context.startActivity(intent, popupOptions().toBundle()) else context.startActivity(intent)
             LaunchResult(true, "Opened in ${appLabel(packageName)}.")
@@ -254,7 +254,7 @@ class AndroidIntegrationManager(private val context: Context) {
         return try {
             val intent = Intent(view).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (popup) {
-                intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                intent.addFlags(FILE_POPUP_FLAGS)
                 context.startActivity(intent, popupOptions().toBundle())
             } else context.startActivity(intent)
             LaunchResult(true, "Opened in ${appLabel(pkg)}.")
@@ -354,3 +354,10 @@ class AndroidIntegrationManager(private val context: Context) {
 }
 
 private const val WINDOWING_MODE_FREEFORM = 5
+
+/**
+ * A file opened in another app as a pop-up gets its own "document" window. Unlike the old MULTIPLE_TASK windows,
+ * Android removes a document window from Recent apps when it is closed, and opening the same file again
+ * reuses its window instead of stacking another copy.
+ */
+private const val FILE_POPUP_FLAGS = Intent.FLAG_ACTIVITY_NEW_DOCUMENT

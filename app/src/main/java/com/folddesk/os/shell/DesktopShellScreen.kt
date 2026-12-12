@@ -860,6 +860,7 @@ fun DesktopShellScreen(
                                     onSetInputUiMode = { viewModel.setInputUiMode(it) },
                                     onSetUiScale = { viewModel.setUiScale(it) },
                                     onSetAutoHideTaskbar = { viewModel.setAutoHideTaskbar(it) },
+                                    onSetReopenWindowsAtStart = { viewModel.setReopenWindowsAtStart(it) },
                                     onTogglePinnedApp = { type ->
                                         val ref = AppRef.Tool(type)
                                         if (pinnedRefs.any { it.key == ref.key }) viewModel.unpinFromTaskbar(ref) else viewModel.pinToTaskbar(ref)
