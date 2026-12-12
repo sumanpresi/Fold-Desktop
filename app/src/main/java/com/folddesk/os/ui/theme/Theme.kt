@@ -135,6 +135,18 @@ private val Win11Shapes = androidx.compose.material3.Shapes(
     extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
 )
 
+/**
+ * The Windows 11 (dark) taskbar and Start menu always have a dark background. With the light colour theme their
+ * text used to come out dark-on-dark (unreadable); this gives everything inside them the dark palette.
+ */
+@Composable
+fun DarkChromeIf(dark: Boolean, content: @Composable () -> Unit) {
+    if (!dark) { content(); return }
+    MaterialTheme(colorScheme = Win11Dark, shapes = MaterialTheme.shapes, typography = MaterialTheme.typography) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Win11Dark.onSurface, content = content)
+    }
+}
+
 /** Current shell style: "folddesk", "windows11" or "win11light". */
 val LocalShellStyle = androidx.compose.runtime.staticCompositionLocalOf { "folddesk" }
 

@@ -216,7 +216,8 @@ fun StartMenuOverlay(
         InternalAppType.SETTINGS
     ).map { AppRef.Tool(it) } else favoriteApps
 
-    Surface(
+    com.folddesk.os.ui.theme.DarkChromeIf(win11 && com.folddesk.os.ui.theme.LocalShellStyle.current == "windows11") {
+Surface(
         tonalElevation = 0.dp,
         shadowElevation = 16.dp,
         // Fully opaque: a translucent panel let the window text underneath show through.
@@ -419,6 +420,7 @@ fun StartMenuOverlay(
                 }
             }
         }
+    }
     }
 }
 
