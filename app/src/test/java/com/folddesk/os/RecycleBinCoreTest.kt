@@ -468,6 +468,7 @@ class RecycleBinCoreTest {
 
     @Test
     fun indexFromFoldDesk1202IsReadAfterUpgrade() {
+        fs.delete("phone/Docs/a.txt") // 1.20.2 had moved it into the bin
         store.text = """[{"binUri":"phone/.FoldDesk Recycle Bin/.del5_a.txt","name":"a.txt","rootUri":"phone","segments":["Docs"],"deletedAt":5,"dir":false,"size":10}]"""
         fs.addFile("phone/.FoldDesk Recycle Bin/.del5_a.txt")
         val l = bin().list().single()
