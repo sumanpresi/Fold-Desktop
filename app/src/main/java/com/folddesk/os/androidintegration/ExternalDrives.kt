@@ -104,15 +104,14 @@ class ExternalDrives(private val context: Context) {
         val drives = attachedDrives()
         return context.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission && isTree(it.uri) }
-            .map { p ->
+            .mapNotNull { p ->
                 val docId = runCatching { DocumentsContract.getTreeDocumentId(p.uri) }.getOrDefault("")
                 val volId = docId.substringBefore(':')
                 val drive = driveForVolume(p.uri, volId, drives)
                 val folder = docId.substringAfter(':', "").substringAfterLast('/')
                 val base = when {
                     drive != null -> drive.label
-                    volId == "primary" -> "Phone storage"
-                    p.uri.authority == EXTERNAL_STORAGE_AUTHORITY -> "Drive $volId"
+                    volId == "primary" || volId == "home" -> "Phone storage"
                     else -> com.folddesk.os.files.CloudProviders.labelForAuthority(context, p.uri.authority) ?: p.uri.authority ?: "Location"
                 }
                 val cloudPkg = com.folddesk.os.files.CloudProviders.cloudPackageForAuthority(context, p.uri.authority)
@@ -121,6 +120,11 @@ class ExternalDrives(private val context: Context) {
                     androidx.documentfile.provider.DocumentFile.fromTreeUri(context, p.uri)?.name
                 }.getOrNull() else null
                 val shownFolder = if (cloudPkg != null) cloudFolder.orEmpty() else folder
+                // A USB drive / SD card that isn't plugged in: its access is kept (so it opens straight away next
+                // time), but it isn't listed, because it can't be opened now.
+                val unplugged = drive == null && p.uri.authority == EXTERNAL_STORAGE_AUTHORITY &&
+                    volId.isNotBlank() && volId != "primary" && volId != "home"
+                if (unplugged) return@mapNotNull null
                 StorageLocation(
                     uri = p.uri.toString(),
                     label = if (shownFolder.isBlank() || shownFolder == base) base else "$base / $shownFolder",

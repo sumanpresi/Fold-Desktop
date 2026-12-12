@@ -227,6 +227,42 @@ class AndroidIntegrationManager(private val context: Context) {
         }
     }
 
+    /**
+     * Opens a file in the phone's own app for its type (Samsung Gallery for photos, the video player for videos…)
+     * as a pop-up window over FoldDesk. When no default app is set, a known gallery / player is used for media,
+     * otherwise Android's "Open with" list appears.
+     */
+    fun openWithPhoneApp(uri: Uri, mimeType: String?, popup: Boolean): LaunchResult {
+        val mime = mimeType?.takeIf { it.isNotBlank() && it != "application/octet-stream" } ?: "*/*"
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val pm = context.packageManager
+        val chosenDefault = runCatching { pm.resolveActivity(view, PackageManager.MATCH_DEFAULT_ONLY) }.getOrNull()
+            ?.activityInfo?.packageName
+            ?.takeIf { it != "android" && !it.contains("resolver", ignoreCase = true) && it != context.packageName }
+        val handles = { pkg: String ->
+            runCatching { pm.queryIntentActivities(Intent(view).setPackage(pkg), 0).isNotEmpty() }.getOrDefault(false)
+        }
+        val preferred = when {
+            mime.startsWith("image/") || mime.startsWith("video/") ->
+                listOf("com.sec.android.gallery3d", "com.google.android.apps.photos", "com.google.android.apps.photosgo")
+            mime.startsWith("audio/") -> listOf("com.sec.android.app.music", "com.google.android.apps.youtube.music")
+            else -> emptyList()
+        }
+        val pkg = chosenDefault ?: preferred.firstOrNull(handles)
+            ?: return openUriExternally(uri, mimeType)
+        return try {
+            val intent = Intent(view).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (popup) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                context.startActivity(intent, popupOptions().toBundle())
+            } else context.startActivity(intent)
+            LaunchResult(true, "Opened in ${appLabel(pkg)}.")
+        } catch (e: Exception) {
+            LaunchResult(false, "${appLabel(pkg)} couldn't open this file, so FoldDesk's viewer is used.")
+        }
+    }
+
     fun openUrlInCustomTab(url: String): LaunchResult {
         return try {
             val customTabsIntent = CustomTabsIntent.Builder()

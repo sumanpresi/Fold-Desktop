@@ -225,33 +225,50 @@ fun DriveFolderView(
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Account bar: email, storage used, New folder, Search, Refresh
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)).padding(horizontal = 10.dp, vertical = 6.dp)
+        // Account bar: email, storage used, New folder, Search, Refresh. In a narrow window (side by side with
+        // another window) the search box moves to its own line, so the e-mail and file list never get squeezed out.
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(email, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                quota?.let { q ->
-                    if (q.limitBytes > 0) {
-                        LinearProgressIndicator(progress = { (q.usedBytes.toFloat() / q.limitBytes).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(0.6f).padding(vertical = 3.dp))
-                        Text("${gb(q.limitBytes - q.usedBytes)} free of ${gb(q.limitBytes)}", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else Text("${gb(q.usedBytes)} used", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val narrow = maxWidth < 620.dp
+            val accountInfo: @Composable (Modifier) -> Unit = { m ->
+                Column(m) {
+                    Text(email, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    quota?.let { q ->
+                        if (q.limitBytes > 0) {
+                            LinearProgressIndicator(progress = { (q.usedBytes.toFloat() / q.limitBytes).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(0.6f).padding(vertical = 3.dp))
+                            Text("${gb(q.limitBytes - q.usedBytes)} free of ${gb(q.limitBytes)}", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        } else Text("${gb(q.usedBytes)} used", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-            OutlinedTextField(
-                value = search, onValueChange = { search = it }, singleLine = true,
-                placeholder = { Text("Search ${client.serviceName}", style = MaterialTheme.typography.bodySmall) },
-                leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(16.dp)) },
-                textStyle = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.width(200.dp).height(48.dp)
-            )
-            if (!offlineMode) TextButton(onClick = { newFolderName = "New folder"; newFolder = true }) {
-                Icon(Icons.Default.CreateNewFolder, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("New folder")
+            val searchBox: @Composable (Modifier) -> Unit = { m ->
+                OutlinedTextField(
+                    value = search, onValueChange = { search = it }, singleLine = true,
+                    placeholder = { Text("Search ${client.serviceName}", style = MaterialTheme.typography.bodySmall, maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(16.dp)) },
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    modifier = m.height(48.dp)
+                )
             }
-            TextButton(onClick = { reload++ }) { Icon(Icons.Default.Refresh, "Refresh", Modifier.size(18.dp)) }
+            val actions: @Composable () -> Unit = {
+                if (!offlineMode) TextButton(onClick = { newFolderName = "New folder"; newFolder = true }) {
+                    Icon(Icons.Default.CreateNewFolder, "New folder", Modifier.size(18.dp))
+                    if (!narrow) { Spacer(Modifier.width(4.dp)); Text("New folder") }
+                }
+                TextButton(onClick = { reload++ }) { Icon(Icons.Default.Refresh, "Refresh", Modifier.size(18.dp)) }
+            }
+            if (narrow) Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                accountInfo(Modifier.fillMaxWidth())
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) { searchBox(Modifier.weight(1f)); actions() }
+            } else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                accountInfo(Modifier.weight(1f))
+                searchBox(Modifier.width(220.dp))
+                actions()
+            }
         }
         busy?.let { Text(it, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 10.dp, top = 4.dp)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (offlineMode) Row(
