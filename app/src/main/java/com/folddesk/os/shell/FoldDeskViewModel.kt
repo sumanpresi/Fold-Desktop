@@ -1245,19 +1245,25 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     private val _drives = MutableStateFlow<List<ExternalDrive>>(emptyList())
     val drives: StateFlow<List<ExternalDrive>> = _drives.asStateFlow()
 
-    fun refreshDrives() {
+    /** Re-reads attached drives; returns true if a drive was attached or removed. */
+    fun refreshDrives(): Boolean {
         val now = externalDrives.attachedDrives()
         val before = _drives.value.map { it.id }.toSet()
         now.filter { it.id !in before }.forEach { pushNotification("${it.label} attached.") }
         _drives.value.filter { d -> now.none { it.id == d.id } }.forEach { pushNotification("${it.label} removed.") }
+        val changed = now.map { it.id }.toSet() != before
         _drives.value = now
         refreshRemovalSheet()
+        return changed
     }
 
-    /** FoldDesk came back to the front (for example from Android's storage page): re-check drives at once. */
+    /**
+     * FoldDesk came back to the front (for example from Android's storage page): re-check drives at once.
+     * The location list is rebuilt only if drives changed: rebuilding asks cloud apps for folder names on the main
+     * thread, which must not happen on every resume.
+     */
     fun onAppResumed() {
-        refreshDrives()
-        bumpStorageLocations()
+        if (refreshDrives()) bumpStorageLocations()
     }
 
     fun storageLocations(): List<StorageLocation> = externalDrives.grantedLocations()

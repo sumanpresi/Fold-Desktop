@@ -65,6 +65,7 @@ object AppUpdater {
     private const val LATEST_API = "https://api.github.com/repos/$REPO/releases/latest"
     private const val PREFS = "folddesk_updater"
     private const val KEY_LAST_CHECK = "last_check_ms"
+    private const val KEY_LAST_RELEASE_JSON = "last_release_json"
     private const val AUTO_CHECK_EVERY_MS = 3L * 60 * 60 * 1000
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -114,12 +115,23 @@ object AppUpdater {
 
     // ---------- Checking ----------
 
-    /** Checks once when FoldDesk starts, at most every few hours, without showing errors. */
+    /** True if the last automatic check is old enough (or the clock went backwards) to ask GitHub again. */
+    fun shouldAutoCheck(lastCheckMillis: Long, now: Long): Boolean =
+        lastCheckMillis <= 0L || now < lastCheckMillis || now - lastCheckMillis >= AUTO_CHECK_EVERY_MS
+
+    /**
+     * At start: asks GitHub at most every few hours. In between, the last answer is reused, so an update found
+     * earlier still shows its banner after FoldDesk restarts. Never shows errors.
+     */
     fun autoCheck(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val last = prefs.getLong(KEY_LAST_CHECK, 0L)
-        if (System.currentTimeMillis() - last < AUTO_CHECK_EVERY_MS && _state.value !is UpdateState.Idle) return
-        check(context, quiet = true)
+        if (shouldAutoCheck(prefs.getLong(KEY_LAST_CHECK, 0L), System.currentTimeMillis())) {
+            check(context, quiet = true)
+            return
+        }
+        if (_state.value !is UpdateState.Idle) return
+        val cached = prefs.getString(KEY_LAST_RELEASE_JSON, null)?.let { parseRelease(it) } ?: return
+        if (isNewer(cached, installedBuild())) _state.value = UpdateState.Available(cached)
     }
 
     fun check(context: Context, quiet: Boolean = false) {
@@ -129,8 +141,11 @@ object AppUpdater {
         job = scope.launch {
             val result = runCatching { fetchLatest() }
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
-            _state.value = result.fold(
+                .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
+                .apply { result.getOrNull()?.let { putString(KEY_LAST_RELEASE_JSON, it.second) } }
+                .apply()
+            val outcome = result.map { it.first }
+            _state.value = outcome.fold(
                 onSuccess = { release ->
                     when {
                         release == null -> if (quiet) UpdateState.Idle else UpdateState.Error("No FoldDesk release with an APK was found on GitHub.")
@@ -143,7 +158,8 @@ object AppUpdater {
         }
     }
 
-    private fun fetchLatest(): ReleaseInfo? {
+    /** The latest release and GitHub's raw answer (cached for [autoCheck]). */
+    private fun fetchLatest(): Pair<ReleaseInfo?, String> {
         val conn = (URL(LATEST_API).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 20_000
@@ -152,9 +168,10 @@ object AppUpdater {
         }
         try {
             val code = conn.responseCode
-            if (code == 404) return null
+            if (code == 404) return null to ""
             if (code !in 200..299) error("GitHub answered $code")
-            return parseRelease(conn.inputStream.bufferedReader().use { it.readText() })
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            return parseRelease(body) to body
         } finally {
             conn.disconnect()
         }

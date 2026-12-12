@@ -93,6 +93,16 @@ sealed interface RestoreResult {
     data class Failed(val reason: String) : RestoreResult
 }
 
+/** What happened when an item was deleted into the bin. */
+enum class RecycleOutcome {
+    /** In the bin and tracked. */
+    MOVED,
+    /** Untouched: this location can't move files (some cloud folders). Only "delete permanently" is possible. */
+    NOT_SUPPORTED,
+    /** Half-done and couldn't be undone; tracked as "Needs recovery" in the bin. */
+    NEEDS_RECOVERY
+}
+
 data class EmptyResult(val deleted: Int, val failed: Int, val unavailable: Int)
 
 /** A child of a folder. */
@@ -331,14 +341,14 @@ class RecycleBinCore(
      * Moves an item into the bin. Returns false if it isn't in the bin afterwards (some cloud folders can't move files).
      * If the item was renamed for the bin but couldn't be moved or renamed back, it is tracked as "Needs recovery".
      */
-    fun recycle(itemUri: String, name: String, isDirectory: Boolean, sizeBytes: Long, rootUri: String, segments: List<String>, parentUri: String): Boolean =
+    fun recycle(itemUri: String, name: String, isDirectory: Boolean, sizeBytes: Long, rootUri: String, segments: List<String>, parentUri: String): RecycleOutcome =
         synchronized(lock) {
-            val bin = attempt { ops.binFolder(rootUri, create = true) } ?: return false
+            val bin = attempt { ops.binFolder(rootUri, create = true) } ?: return RecycleOutcome.NOT_SUPPORTED
             val stamp = now()
             val binName = RecyclePolicy.binName(stamp, name)
             val op = PendingOp("recycle", itemUri, parentUri, bin, binName, name, rootUri, segments, isDirectory, sizeBytes, stamp)
             val start = load()
-            try { save(start.copy(roots = start.roots + rootUri, pending = start.pending + op)) } catch (_: Throwable) { return false }
+            try { save(start.copy(roots = start.roots + rootUri, pending = start.pending + op)) } catch (_: Throwable) { return RecycleOutcome.NOT_SUPPORTED }
 
             val renamed = attempt { ops.rename(itemUri, binName) }
             val source = renamed ?: itemUri
@@ -350,21 +360,21 @@ class RecycleBinCore(
             val withoutOp = after.copy(pending = after.pending - op)
             if (moved != null) {
                 trySave(withoutOp.copy(entries = withoutOp.entries + RecycledEntry(moved, name, rootUri, segments, stamp, isDirectory, sizeBytes)))
-                return true
+                return RecycleOutcome.MOVED
             }
             if (!sourceStillThere) {
                 trySave(withoutOp.copy(entries = withoutOp.entries + RecycledEntry(source, name, rootUri, segments, stamp, isDirectory, sizeBytes,
                     Recovery(source, parentUri, name, "Android reported the move into the Recycle Bin as failed, and the item can't be found", now()))))
-                return false
+                return RecycleOutcome.NEEDS_RECOVERY
             }
             if (renamed != null && attempt { ops.rename(renamed, name) } == null) {
                 // Renamed to its hidden bin name but not moved, and the rename couldn't be undone: keep track of it.
                 trySave(withoutOp.copy(entries = withoutOp.entries + RecycledEntry(renamed, name, rootUri, segments, stamp, isDirectory, sizeBytes,
                     Recovery(renamed, parentUri, name, "couldn't move it into the Recycle Bin or give it its name back", now()))))
-                return false
+                return RecycleOutcome.NEEDS_RECOVERY
             }
             trySave(withoutOp)
-            false
+            RecycleOutcome.NOT_SUPPORTED
         }
 
     // ---------------------------------------------------------------- bin → back

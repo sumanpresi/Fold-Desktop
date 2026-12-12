@@ -80,4 +80,13 @@ class StorageShellTest {
         assertEquals(DriveRemoval.Status.REMOVED, s.status)
         assertEquals("Old USB is no longer attached.", s.message)
     }
+
+    @Test
+    fun resumingWithoutDriveChangesDoesNotRebuildTheLocationList() {
+        settle()
+        val before = vm().storageLocationsVersion.value
+        compose.runOnUiThread { vm().onAppResumed(); vm().onAppResumed() }
+        settle()
+        assertEquals(before, vm().storageLocationsVersion.value)
+    }
 }

@@ -1316,12 +1316,8 @@ fun ExplorerWindow(
                     if (canRecycle) TextButton(onClick = {
                         deleteTargets = emptyList()
                         scope.launch {
-                            var moved = 0
-                            targets.forEach { t -> if (recycleBin.recycle(t, place.rootUri, place.segments, parent!!.uri)) moved++ }
-                            onStatusMessage(
-                                if (moved == targets.size) "Moved $moved item(s) to the Recycle bin."
-                                else "Moved $moved of ${targets.size} to the Recycle bin. This folder (often a cloud folder) can't move files; use Delete permanently for the rest."
-                            )
+                            val outcomes = targets.map { t -> recycleBin.recycle(t, place.rootUri, place.segments, parent!!.uri) }
+                            onStatusMessage(recycleMessage(outcomes))
                             selected = emptySet()
                             reloadKey++
                         }
@@ -1874,3 +1870,14 @@ private fun PhoneFolderTile(label: String, sub: String, onOpen: () -> Unit, onDi
     }
 }
 
+/** What File Explorer says after Delete → Move to Recycle Bin. */
+internal fun recycleMessage(outcomes: List<RecycleOutcome>): String {
+    val moved = outcomes.count { it == RecycleOutcome.MOVED }
+    val unsupported = outcomes.count { it == RecycleOutcome.NOT_SUPPORTED }
+    val recovery = outcomes.count { it == RecycleOutcome.NEEDS_RECOVERY }
+    return buildList {
+        add(if (moved == outcomes.size) "Moved $moved item(s) to the Recycle Bin." else "Moved $moved of ${outcomes.size} to the Recycle Bin.")
+        if (unsupported > 0) add("$unsupported weren't changed: this folder (often a cloud folder) can't keep deleted items, so use Delete permanently for those.")
+        if (recovery > 0) add("$recovery didn't finish moving and are listed in the Recycle Bin as \"Needs recovery\"; open the Recycle Bin and tap Restore to put them back.")
+    }.joinToString(" ")
+}

@@ -100,8 +100,8 @@ class RecycleBin(private val context: Context) {
         core.list()
     }
 
-    /** Moves [item] (inside [parentDocUri], at [segments] under [rootUri]) into the bin. False if this folder can't move files. */
-    suspend fun recycle(item: SafFileItem, rootUri: String, segments: List<String>, parentDocUri: Uri): Boolean = withContext(Dispatchers.IO) {
+    /** Moves [item] (inside [parentDocUri], at [segments] under [rootUri]) into the bin. */
+    suspend fun recycle(item: SafFileItem, rootUri: String, segments: List<String>, parentDocUri: Uri): RecycleOutcome = withContext(Dispatchers.IO) {
         core.recycle(item.uri.toString(), item.name, item.isDirectory, item.sizeBytes, rootUri, segments, parentDocUri.toString())
     }
 

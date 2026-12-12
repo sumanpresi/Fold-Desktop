@@ -9,7 +9,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -155,6 +159,10 @@ class StorageScreensTest {
         var emptied = 0; var deleted = 0
         showBin(binState, RecycleBinActions(onEmpty = { emptied++ }, onDeletePermanently = { deleted++ }))
         compose.onNodeWithText("FoldDesk Recycle Bin (3)").assertExists()
+        // Each item is exactly one toggle target (TalkBack/keyboard), with its selected state.
+        compose.onAllNodes(isToggleable() and hasText("Budget 2026.xlsx", substring = true)).assertCountEquals(1)
+        compose.onNode(isToggleable() and hasText("Budget 2026.xlsx", substring = true)).assertIsOn()
+        compose.onNode(isToggleable() and hasText("Survey map.pdf", substring = true)).assertIsOff()
         compose.onNodeWithText("Original folder no longer exists").assertExists()
         compose.onNodeWithText("Location not available (drive unplugged or access removed)").assertExists()
         compose.onNodeWithText("1 selected").assertExists()

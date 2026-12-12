@@ -3,6 +3,8 @@ package com.folddesk.os.files
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -360,17 +362,14 @@ fun RecycleBinContent(state: RecycleBinUiState, actions: RecycleBinActions, modi
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
                 ) {
+                    val tri = if (all) ToggleableState.On else if (some) ToggleableState.Indeterminate else ToggleableState.Off
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                            .clickable(enabled = state.rows.isNotEmpty(), role = Role.Checkbox) { actions.onSelectAll(!all) }
+                            .triStateToggleable(state = tri, enabled = state.rows.isNotEmpty(), role = Role.Checkbox) { actions.onSelectAll(!all) }
                             .padding(end = 8.dp)
                     ) {
-                        TriStateCheckbox(
-                            state = if (all) ToggleableState.On else if (some) ToggleableState.Indeterminate else ToggleableState.Off,
-                            onClick = { actions.onSelectAll(!all) },
-                            enabled = state.rows.isNotEmpty()
-                        )
+                        TriStateCheckbox(state = tri, onClick = null, enabled = state.rows.isNotEmpty())
                         Text(if (some) "${state.selected.size} selected" else "Select all", style = MaterialTheme.typography.labelLarge)
                     }
                     ToolButton(Icons.Default.RestoreFromTrash, "Restore", some && !state.loading, wide, actions.onRestore)
@@ -429,17 +428,14 @@ fun RecycleBinContent(state: RecycleBinUiState, actions: RecycleBinActions, modi
                         val all = state.media.isNotEmpty() && state.mediaSelected.size == state.media.size
                         val some = state.mediaSelected.isNotEmpty()
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                            val tri = if (all) ToggleableState.On else if (some) ToggleableState.Indeterminate else ToggleableState.Off
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                                    .clickable(enabled = state.media.isNotEmpty(), role = Role.Checkbox) { actions.onSelectAllMedia(!all) }
+                                    .triStateToggleable(state = tri, enabled = state.media.isNotEmpty(), role = Role.Checkbox) { actions.onSelectAllMedia(!all) }
                                     .padding(end = 8.dp)
                             ) {
-                                TriStateCheckbox(
-                                    state = if (all) ToggleableState.On else if (some) ToggleableState.Indeterminate else ToggleableState.Off,
-                                    onClick = { actions.onSelectAllMedia(!all) },
-                                    enabled = state.media.isNotEmpty()
-                                )
+                                TriStateCheckbox(state = tri, onClick = null, enabled = state.media.isNotEmpty())
                                 Text(if (some) "${state.mediaSelected.size} selected" else "Select all", style = MaterialTheme.typography.labelLarge)
                             }
                             ToolButton(Icons.Default.RestoreFromTrash, "Restore", some, wide, actions.onRestoreMedia, "Restore from device media trash")
@@ -519,13 +515,10 @@ private fun BinItemRow(r: BinRow, selected: Boolean, wide: Boolean, onToggle: ()
             .padding(horizontal = 6.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
-            .clickable(role = Role.Checkbox, onClick = onToggle)
-            .semantics(mergeDescendants = true) {
-                stateDescription = if (selected) "Selected" else "Not selected"
-            }
+            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onToggle() })
             .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
-        Checkbox(checked = selected, onCheckedChange = { onToggle() })
+        Checkbox(checked = selected, onCheckedChange = null)
         Icon(
             if (r.isDirectory) Icons.Default.Folder else iconFor(r.name),
             contentDescription = null,
@@ -565,11 +558,10 @@ private fun MediaItemRow(m: MediaRow, selected: Boolean, onToggle: () -> Unit) {
             .padding(horizontal = 6.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
-            .clickable(role = Role.Checkbox, onClick = onToggle)
-            .semantics(mergeDescendants = true) { stateDescription = if (selected) "Selected" else "Not selected" }
+            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onToggle() })
             .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
-        Checkbox(checked = selected, onCheckedChange = { onToggle() })
+        Checkbox(checked = selected, onCheckedChange = null)
         Icon(
             when { m.mime.startsWith("video") -> Icons.Default.Movie; m.mime.startsWith("audio") -> Icons.Default.Audiotrack; else -> Icons.Default.Image },
             contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(22.dp)

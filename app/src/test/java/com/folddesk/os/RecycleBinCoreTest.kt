@@ -5,6 +5,7 @@ import com.folddesk.os.files.BinFile
 import com.folddesk.os.files.RecycleBinCore
 import com.folddesk.os.files.RecycleFileOps
 import com.folddesk.os.files.RecycleIndexStore
+import com.folddesk.os.files.RecycleOutcome
 import com.folddesk.os.files.RecyclePolicy
 import com.folddesk.os.files.RestoreAvailability
 import com.folddesk.os.files.RestoreResult
@@ -101,7 +102,7 @@ class RecycleBinCoreTest {
 
     private fun recycle(path: String, core: RecycleBinCore = bin()): Boolean {
         val segs = path.substringAfter('/').split('/').dropLast(1)
-        return core.recycle(path, path.substringAfterLast('/'), false, 10, "phone", segs, path.substringBeforeLast('/'))
+        return core.recycle(path, path.substringAfterLast('/'), false, 10, "phone", segs, path.substringBeforeLast('/')) == RecycleOutcome.MOVED
     }
 
     // ------------------------------------------------------------------ basic flows
@@ -377,7 +378,7 @@ class RecycleBinCoreTest {
             override fun rename(uri: String, newName: String): String? = if (++renames == 1) fs.rename(uri, newName) else null
         }
         val c = RecycleBinCore(store, flaky) { clock }
-        assertFalse(c.recycle("phone/Docs/a.txt", "a.txt", false, 10, "phone", listOf("Docs"), "phone/Docs"))
+        assertEquals(RecycleOutcome.NEEDS_RECOVERY, c.recycle("phone/Docs/a.txt", "a.txt", false, 10, "phone", listOf("Docs"), "phone/Docs"))
         val l = c.list().single()
         assertEquals(RestoreAvailability.NEEDS_RECOVERY, l.availability)
         assertTrue(l.entry.currentUri.startsWith("phone/Docs/.del"))
@@ -485,5 +486,23 @@ class RecycleBinCoreTest {
     fun binNamesRoundTrip() {
         assertEquals(123L to "My file_1.txt", RecyclePolicy.parseBinName(RecyclePolicy.binName(123, "My file_1.txt")))
         assertEquals(null, RecyclePolicy.parseBinName("normal.txt"))
+    }
+
+    @Test
+    fun deleteReportsWhatReallyHappened() {
+        val core = bin()
+        assertEquals(RecycleOutcome.MOVED, core.recycle("phone/Docs/a.txt", "a.txt", false, 10, "phone", listOf("Docs"), "phone/Docs"))
+        fs.failMoves = true
+        assertEquals(RecycleOutcome.NOT_SUPPORTED, core.recycle("phone/Docs/b.txt", "b.txt", false, 10, "phone", listOf("Docs"), "phone/Docs"))
+        assertTrue("phone/Docs/b.txt" in fs.files) // untouched, name restored
+    }
+
+    @Test
+    fun explorerMessageNamesNeedsRecoveryInsteadOfBlamingCloudFolders() {
+        val msg = com.folddesk.os.files.recycleMessage(listOf(RecycleOutcome.MOVED, RecycleOutcome.NEEDS_RECOVERY, RecycleOutcome.NOT_SUPPORTED))
+        assertTrue(msg.startsWith("Moved 1 of 3 to the Recycle Bin."))
+        assertTrue(msg.contains("1 weren't changed"))
+        assertTrue(msg.contains("\"Needs recovery\""))
+        assertEquals("Moved 2 item(s) to the Recycle Bin.", com.folddesk.os.files.recycleMessage(listOf(RecycleOutcome.MOVED, RecycleOutcome.MOVED)))
     }
 }

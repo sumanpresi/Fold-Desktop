@@ -19,6 +19,12 @@
 - The bin's index is written crash-safely (flushed to disk, then atomically renamed); an interrupted write leaves the previous index intact.
 - File Explorer's Delete dialog now leads with **Move to Recycle Bin**.
 
+**Fixes found in the release-candidate audit**
+- Returning to FoldDesk no longer rebuilds the storage-location list (which asks cloud apps for folder names on the main thread) unless a drive was attached or removed.
+- Update check: the "every few hours" limit didn't work (FoldDesk asked GitHub on every start); it now does, and an update found earlier still shows its banner after a restart.
+- Delete → Recycle Bin: the message no longer blames cloud folders for items that became "Needs recovery"; it says where to find them.
+- Accessibility: each Recycle Bin item and "Select all" is one toggle with its selected state for TalkBack and keyboards (the row and its checkbox used to be two separate targets).
+
 **CI**: new manual **signed QA build** (Run workflow on `main`, mode "qa"): signs and verifies exactly like a release after the owner approves the protected environment, and uploads the APK + SHA-256 as a workflow artifact only; no Release, tag or pre-release, read-only token. Release signing and checks now live in shared scripts used by both jobs. Pull requests also run `lintRelease` and an unsigned release build, still without secrets.
 
 **Tests**: unit tests for drive-state mapping, settings fallback, URI-on-drive detection and every Recycle Bin path (recycle → restore, name clash, missing folder, delete permanently, empty, unplugged drive, retention, failures, process death, index from 1.20.2); Robolectric UI tests and screenshots at phone and unfolded sizes, rotation and activity recreation.
