@@ -745,7 +745,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
 
     fun setDefaultHandler(category: FileCategory, handler: String) {
         val next = defaultHandlers().toMutableMap().apply {
-            if (handler == DefaultHandler.BUILT_IN) remove(category) else put(category, handler)
+            if (handler == DefaultHandler.defaultFor(category)) remove(category) else put(category, handler)
         }
         viewModelScope.launch { preferencesStore.setDefaultHandlersRaw(DefaultHandler.encodeMap(next)) }
     }
@@ -753,9 +753,16 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     /** Opens a file with the app the user chose for its type in Settings > Default apps. */
     fun openFileWithDefault(uri: Uri, name: String, mimeType: String, preferEditor: Boolean = false) {
         val category = FileCategory.forFile(name, mimeType)
-        val handler = defaultHandlers()[category] ?: DefaultHandler.BUILT_IN
+        val handler = defaultHandlers()[category] ?: DefaultHandler.defaultFor(category)
         when {
             handler == DefaultHandler.ASK -> pushNotification(integrationManager.openUriExternally(uri, mimeType).message)
+            handler == DefaultHandler.SYSTEM -> {
+                // Phone's own app (Gallery, Photos, video player…) as a pop-up window, without leaving FoldDesk.
+                val res = integrationManager.openWithPhoneApp(uri, mimeType, popup = preferences.value.androidAppsAsPopup)
+                if (res.launched) toast(res.message)
+                else if (category == FileCategory.OTHER) pushNotification(res.message)
+                else { toast(res.message); openBuiltIn(uri, name, mimeType, preferEditor) }
+            }
             handler.startsWith("pkg:") -> {
                 val res = integrationManager.openUriInApp(
                     uri, mimeType, handler.removePrefix("pkg:"), popup = preferences.value.androidAppsAsPopup

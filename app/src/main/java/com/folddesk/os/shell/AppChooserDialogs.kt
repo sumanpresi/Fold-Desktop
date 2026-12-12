@@ -177,12 +177,13 @@ fun DefaultAppsDialog(
                         val builtInLabel = if (category == FileCategory.FOLDER) "FoldDesk File Explorer" else "FoldDesk (built-in)"
                         val apps = appsFor(category)
                         buildList {
-                            add(DefaultHandler.BUILT_IN to builtInLabel)
+                            if (category != FileCategory.FOLDER) add(DefaultHandler.SYSTEM to "Phone's app (Gallery, player…) as a pop-up")
+                            if (category != FileCategory.OTHER) add(DefaultHandler.BUILT_IN to builtInLabel)
                             if (category != FileCategory.FOLDER) add(DefaultHandler.ASK to "Ask every time")
                             apps.forEach { (pkg, label) -> add("pkg:$pkg" to label) }
                         }
                     }
-                    val current = handlers[category] ?: DefaultHandler.BUILT_IN
+                    val current = handlers[category] ?: DefaultHandler.defaultFor(category)
                     val currentLabel = options.find { it.first == current }?.second ?: current.removePrefix("pkg:")
                     var open by remember { mutableStateOf(false) }
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
