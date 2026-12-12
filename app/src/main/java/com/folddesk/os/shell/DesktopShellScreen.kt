@@ -1391,6 +1391,9 @@ private fun DesktopAppTile(
     onRemove: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    // Dragging the icon closes its long-press menu (like a phone home screen).
+    val dragging = LocalDesktopIconDragging.current
+    LaunchedEffect(dragging) { if (dragging) menuOpen = false }
     val win11Tile = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
     Box {
         DesktopTileFrame(
@@ -1405,7 +1408,7 @@ private fun DesktopAppTile(
                 tint = if (win11Tile) win11TintFor(ref.key) else Color(0xFFE2E8F0)
             )
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        DropdownMenu(expanded = menuOpen && !dragging, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(
                 text = { Text(if (ref is AppRef.Android) "Open in pop-up view" else "Open") },
                 onClick = { menuOpen = false; onOpen() }
@@ -1429,11 +1432,14 @@ private fun DesktopAppTile(
 @Composable
 private fun DesktopDriveTile(label: String, iconSizeDp: Int, onOpen: () -> Unit, onEject: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
+    // Dragging the icon closes its long-press menu (like a phone home screen).
+    val dragging = LocalDesktopIconDragging.current
+    LaunchedEffect(dragging) { if (dragging) menuOpen = false }
     Box {
         DesktopTileFrame(label = label, iconSizeDp = iconSizeDp, onClick = onOpen, onLongClick = { menuOpen = true }) {
             Icon(Icons.Default.Usb, contentDescription = null, tint = Color(0xFF93C5FD), modifier = Modifier.size((iconSizeDp * 0.75f).dp))
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        DropdownMenu(expanded = menuOpen && !dragging, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(text = { Text("Open") }, onClick = { menuOpen = false; onOpen() })
             DropdownMenuItem(text = { Text("Eject safely") }, onClick = { menuOpen = false; onEject() })
         }

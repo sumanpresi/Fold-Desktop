@@ -1,6 +1,5 @@
 package com.folddesk.os.shell
 
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +22,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalHapticFeedback
+
+/** True for the desktop icon being dragged, so its long-press menu closes as soon as the drag starts. */
+val LocalDesktopIconDragging = compositionLocalOf { false }
 
 /**
  * Pure placement rules for desktop icons on a grid of cells, testable on the JVM.
@@ -135,6 +144,7 @@ fun DesktopIconLayer(
         }
         val placed = layout.cells
         var origin by remember { mutableStateOf(Offset.Zero) }
+        val haptics = LocalHapticFeedback.current
         var dragKey by remember { mutableStateOf<String?>(null) }
         var dragOffset by remember { mutableStateOf(Offset.Zero) }
 
@@ -156,49 +166,69 @@ fun DesktopIconLayer(
                     .size(cellWidth, cellHeight)
                     .zIndex(if (isDragging) 10f else 0f)
                     .alpha(if (isDragging) 0.85f else 1f)
-                    .pointerInput(key, placed, cols, rows, taskbarTopInWindowPx) {
-                        // Finger position in window coordinates (the tile moves with the finger).
-                        var fingerY = 0f
+                    .pointerInput(key, placed, cols, rows, taskbarTopInWindowPx, layout.moreCell) {
+                        // Watches touches before the icon's own tap / long-press handling (Initial pass), so a drag
+                        // always wins: move a finger past the touch slop, right away or after a long-press, and the
+                        // icon follows it. Taps and a long-press without moving still reach the icon (open / menu).
                         val slack = 24.dp.toPx()
+                        var fingerY = 0f
                         fun overTaskbar(): Boolean =
                             taskbarTopInWindowPx > 0f && (
                                 origin.y + baseY + dragOffset.y + fingerY >= taskbarTopInWindowPx - slack ||
                                     origin.y + baseY + dragOffset.y + cellHpx * 0.5f >= taskbarTopInWindowPx
                                 )
-                        detectDragGestures(
-                            onDragStart = { start ->
-                                fingerY = start.y
-                                dragKey = key
-                                dragOffset = Offset.Zero
-                            },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                dragOffset += amount
-                                fingerY = change.position.y
-                                onDragOverTaskbar(overTaskbar())
-                            },
-                            onDragEnd = {
-                                if (overTaskbar()) {
-                                    onDropOnTaskbar(key)
-                                } else {
-                                    val col = ((baseX + dragOffset.x + cellWpx / 2) / cellWpx).toInt().coerceIn(0, cols - 1)
-                                    val row = ((baseY + dragOffset.y + cellHpx / 2) / cellHpx).toInt().coerceIn(0, rows - 1)
-                                    val next = DesktopIconPlacement.move(placed, key, col to row)
-                                    if (next != placed && (col to row) != layout.moreCell) onPositionsChanged(next)
+                        fun reset() { onDragOverTaskbar(false); dragKey = null; dragOffset = Offset.Zero }
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            fingerY = down.position.y
+                            var dragging = false
+                            var finished = false
+                            var travelled = Offset.Zero
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        if (dragging) {
+                                            change.consume()
+                                            if (overTaskbar()) {
+                                                onDropOnTaskbar(key)
+                                            } else {
+                                                val col = ((baseX + dragOffset.x + cellWpx / 2) / cellWpx).toInt().coerceIn(0, cols - 1)
+                                                val row = ((baseY + dragOffset.y + cellHpx / 2) / cellHpx).toInt().coerceIn(0, rows - 1)
+                                                val next = DesktopIconPlacement.move(placed, key, col to row)
+                                                if (next != placed && (col to row) != layout.moreCell) onPositionsChanged(next)
+                                            }
+                                            finished = true
+                                            reset()
+                                        }
+                                        break
+                                    }
+                                    val delta = change.positionChange()
+                                    fingerY = change.position.y
+                                    if (!dragging) {
+                                        travelled += delta
+                                        if (travelled.getDistance() > viewConfiguration.touchSlop) {
+                                            dragging = true
+                                            dragKey = key
+                                            dragOffset = travelled
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                    } else {
+                                        dragOffset += delta
+                                    }
+                                    if (dragging) {
+                                        change.consume()
+                                        onDragOverTaskbar(overTaskbar())
+                                    }
                                 }
-                                onDragOverTaskbar(false)
-                                dragKey = null
-                                dragOffset = Offset.Zero
-                            },
-                            onDragCancel = {
-                                onDragOverTaskbar(false)
-                                dragKey = null
-                                dragOffset = Offset.Zero
+                            } finally {
+                                if (dragging && !finished) reset()
                             }
-                        )
+                        }
                     }
             ) {
-                tile(key)
+                androidx.compose.runtime.CompositionLocalProvider(LocalDesktopIconDragging provides isDragging) { tile(key) }
             }
         }
         layout.moreCell?.let { cell ->
