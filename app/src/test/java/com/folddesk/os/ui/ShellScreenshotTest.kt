@@ -2,6 +2,7 @@ package com.folddesk.os.ui
 
 import android.graphics.Bitmap
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -202,7 +203,11 @@ class ShellScreenshotTest {
         }
         settle()
         save("14_recycle_bin")
-        compose.onNodeWithText("Nothing here.").assertExists()
+        compose.onNodeWithText("Nothing here. Files you delete in File Explorer will appear here first.").assertExists()
+        compose.onNode(
+            androidx.compose.ui.test.hasScrollToNodeAction() and
+                androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("FoldDesk Recycle Bin (0)"))
+        ).performScrollToNode(androidx.compose.ui.test.hasText("Open Gallery Trash"))
         compose.onNodeWithText("Open Gallery Trash").assertExists()
         compose.onNodeWithContentDescription("Phone storage").performClick()
         settle()
