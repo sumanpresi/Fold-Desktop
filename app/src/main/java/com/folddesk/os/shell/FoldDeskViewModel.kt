@@ -685,6 +685,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toast(message: String) {
+        com.folddesk.os.support.BugReporter.note(message)
         android.widget.Toast.makeText(getApplication(), message, if (message.length > 90) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT).show()
     }
 
@@ -1083,6 +1084,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun pushNotification(message: String) {
+        com.folddesk.os.support.BugReporter.note(message)
         val now = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
         _notifications.update { list ->
             (listOf(StatusNotification(message = message, timestamp = now)) + list).take(25)

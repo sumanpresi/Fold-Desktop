@@ -131,10 +131,13 @@ jobs:
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           cp "$APK" "FoldDeskOS-${VERSION}.apk"
           ls -l "FoldDeskOS-${VERSION}.apk"
+          # The commit message becomes the release notes; FoldDesk's Update banner shows its first line.
+          git log -1 --format=%B "$GITHUB_SHA" > release-notes.md
+          printf '\nBuilt automatically from %s. Optimised release APK; installs over earlier FoldDesk versions without losing data (allow installing from unknown sources).\n' "$GITHUB_SHA" >> release-notes.md
           gh release create "$TAG" "FoldDeskOS-${VERSION}.apk" \
             --target "$GITHUB_SHA" --latest \
             --title "FoldDesk OS ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
-            --notes "Built automatically from ${GITHUB_SHA}. Optimised release APK; installs over earlier FoldDesk versions without losing data (allow installing from unknown sources)."
+            --notes-file release-notes.md
 
       - name: Upload Release APK Artifact
         if: steps.release_build.outcome == 'success'
