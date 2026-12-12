@@ -103,6 +103,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -183,6 +184,8 @@ fun DesktopShellScreen(
     val activePage by viewModel.activePage.collectAsState()
     val totalPages by viewModel.totalPages.collectAsState()
     val snapPreview by viewModel.snapPreview.collectAsState()
+    val snapAssist by viewModel.snapAssist.collectAsState()
+    val altTab by viewModel.altTab.collectAsState()
     val displayState by viewModel.displayState.collectAsState()
     val recentApps by viewModel.recentApps.collectAsState()
     val notifications by viewModel.notifications.collectAsState()
@@ -304,9 +307,30 @@ fun DesktopShellScreen(
                 // these insets become zero, and FoldDesk uses the full screen.
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .onPreviewKeyEvent { keyEvent ->
+                    // Alt+Tab: releasing Alt switches to the highlighted window, as on Windows.
+                    if (keyEvent.type == KeyEventType.KeyUp && altTab != null &&
+                        (keyEvent.key == Key.AltLeft || keyEvent.key == Key.AltRight)) {
+                        viewModel.altTabCommit()
+                        return@onPreviewKeyEvent true
+                    }
                     if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when {
+                        keyEvent.isAltPressed && keyEvent.key == Key.Tab -> {
+                            viewModel.altTabStep(backwards = keyEvent.isShiftPressed)
+                            true
+                        }
+                        altTab != null && (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) -> {
+                            viewModel.altTabCommit(); true
+                        }
+                        altTab != null && keyEvent.key == Key.DirectionRight -> { viewModel.altTabStep(false); true }
+                        altTab != null && keyEvent.key == Key.DirectionLeft -> { viewModel.altTabStep(true); true }
+                        keyEvent.isMetaPressed && keyEvent.key == Key.DirectionLeft -> { viewModel.snapActiveWithKey(0); true }
+                        keyEvent.isMetaPressed && keyEvent.key == Key.DirectionRight -> { viewModel.snapActiveWithKey(1); true }
+                        keyEvent.isMetaPressed && keyEvent.key == Key.DirectionUp -> { viewModel.snapActiveWithKey(2); true }
+                        keyEvent.isMetaPressed && keyEvent.key == Key.DirectionDown -> { viewModel.snapActiveWithKey(3); true }
                         keyEvent.key == Key.Escape -> {
+                            viewModel.altTabCancel()
+                            viewModel.dismissSnapAssist()
                             showStartMenu = false
                             showNotifications = false
                             showDesktopContextMenu = false
@@ -712,6 +736,17 @@ fun DesktopShellScreen(
                     }
                 }
 
+                snapAssist?.let { st ->
+                    SnapAssistOverlay(
+                        state = st,
+                        windows = windows,
+                        zoneRect = { z -> viewModel.snapZoneRect(st.layout, z) },
+                        iconFor = { appIconFor(it) },
+                        onPick = { viewModel.snapAssistPick(it) },
+                        onDismiss = { viewModel.dismissSnapAssist() },
+                        modifier = Modifier.zIndex(OVERLAY_Z + 4f)
+                    )
+                }
                 // B06 & B07 Fix: Mount ONLY ACTIVE & VISIBLE windows with stable key(win.id)!
                 val activeId = viewModel.activeWindowId()
                 mountedWindows.forEach { win ->
@@ -728,7 +763,8 @@ fun DesktopShellScreen(
                             onResizeEnd = { viewModel.finishResizeWindow(win.id) },
                             onMinimize = { viewModel.minimizeWindow(win.id) },
                             onToggleMaximize = { viewModel.toggleMaximizeWindow(win.id) },
-                            onClose = { viewModel.closeWindow(win.id) }
+                            onClose = { viewModel.closeWindow(win.id) },
+                            onSnapToZone = { layout, zone -> viewModel.snapWindowToZone(win.id, layout, zone) }
                         ) {
                             when (win.appType) {
                                 InternalAppType.FILE_MANAGER -> com.folddesk.os.files.ExplorerWindow(
@@ -998,6 +1034,18 @@ fun DesktopShellScreen(
                         },
                         onDismiss = { showSearch = false },
                         modifier = Modifier.zIndex(OVERLAY_Z + 6f)
+                    )
+                }
+
+                altTab?.let { (ids, index) ->
+                    AltTabOverlay(
+                        windows = ids.mapNotNull { id -> windows.find { it.id == id } },
+                        highlighted = index,
+                        iconFor = { appIconFor(it) },
+                        onHighlight = { viewModel.altTabHighlight(it) },
+                        onPick = { viewModel.altTabHighlight(it); viewModel.altTabCommit() },
+                        onDismiss = { viewModel.altTabCancel() },
+                        modifier = Modifier.zIndex(OVERLAY_Z + 7f)
                     )
                 }
 
