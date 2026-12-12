@@ -92,8 +92,8 @@ android {
         abortOnError = true
         checkReleaseBuilds = true
         htmlReport = true
+        // Text reports land in build/reports/lint-results-<variant>.txt (debug and release separately).
         textReport = true
-        textOutput = file("build/reports/lint-results-debug.txt")
     }
 
     compileOptions {

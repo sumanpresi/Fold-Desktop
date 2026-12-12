@@ -8,22 +8,27 @@ FoldDesk OS is a native Kotlin + Jetpack Compose + Material 3 desktop workspace 
 - **Update**: FoldDesk checks this repo's latest GitHub release at start-up. A banner offers *Update*; it downloads the APK, checks it is FoldDesk, newer and signed with the same key, then opens Android's installer (one *Install* tap). The first time, Android asks to allow FoldDesk to install apps. The release notes (shown in the banner) come from the commit message.
 
 ## Release signing (v1.20.1+)
-Public releases are signed **only** with a private key stored in GitHub Actions secrets. The shared key committed in `app/folddesk-shared-debug.jks` is public and is used for debug builds only.
+Public releases are signed **only** with a private key. The shared key committed in `app/folddesk-shared-debug.jks` is public and is used for local and debug builds only; it will be removed from the repository once installs have moved to the private signer.
 
-| Secret | Value |
+CI has two jobs:
+- **verify** runs for pull requests, pushes and manual runs with a read-only token. It runs unit tests, `lintDebug` and the debug build, and uploads reports and the debug APK as run artifacts. It never references signing secrets and never creates releases.
+- **release** runs only for `main` (a push, or **Run workflow** on `main`) after verify passed. It runs `lintRelease`, then, if the signing secrets exist, builds the release APK, verifies it and publishes it. Only this job references the secrets.
+
+The secrets belong in a GitHub **environment** named `release` whose deployment branches are limited to `main` (repo **Settings → Environments**). Do **not** add them as repository-level secrets: environment secrets are unavailable to any other branch, even one that edits the workflow.
+
+| Secret (environment `release`) | Value |
 |---|---|
 | `FOLDDESK_KEYSTORE_BASE64` | `base64 -w 0` of the PKCS12 keystore |
 | `FOLDDESK_KEYSTORE_PASSWORD` | keystore password |
 | `FOLDDESK_KEY_ALIAS` | key alias (e.g. `folddesk`) |
 | `FOLDDESK_KEY_PASSWORD` | key password (same as the keystore password for PKCS12) |
 
-Without all four secrets, CI builds and tests everything but publishes **no** release (only a debug APK run artifact). CI refuses to publish if unit tests or lint fail, if the release APK is debuggable, unsigned or signed with the shared key, or declares a blocked permission. Each release carries the APK, its `.sha256` file, and both the APK and signing-certificate SHA-256 in the notes. The in-app updater checks that SHA-256 before installing.
+Without the secrets nothing is published. The release job refuses to publish if the APK is debuggable, unsigned, signed with the shared key, or declares a blocked permission. Each release carries the APK, its `.sha256` file, and the APK and signing-certificate SHA-256 in the notes; the in-app updater checks that SHA-256 before installing.
 
 Moving from a shared-key build (1.20.0 and older) to a private-key build needs a one-time uninstall: save a backup in **Settings → Backup & restore**, uninstall, install the new APK, restore, then re-add folder access and cloud sign-ins.
 
 ## Build via GitHub Actions
-1. Every push to `main` (and **Run workflow** in the Actions tab) runs unit tests, lint (errors fail the build), the debug build and, with the signing secrets, the signed release.
-2. Test results, the lint report and UI screenshots are attached to the `ci-screenshots` pre-release; the debug APK and reports are also run artifacts.
+Every push to `main` and every pull request runs **verify**; a test, lint or build failure stops the run. Run summaries show the test and lint counts; main runs also attach test results, lint reports and UI screenshots to the `ci-screenshots` pre-release.
 
 ## Local Build in Android Studio
 1. Open the project in **Android Studio Ladybug (2024.2+)** with JDK 17 and Android SDK 35.
