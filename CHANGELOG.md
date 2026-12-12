@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.20.3 — Prepare to remove, a complete Recycle Bin
+**External storage**
+- "Eject" is now **Prepare to remove**: a FoldDesk sheet shows the drive, its live Android status and what will happen, then opens Android's storage page, where Android does the final unmount. FoldDesk never claims to unmount a drive itself.
+- FoldDesk warns about open editor/viewer windows that use files on the drive, closes its File Explorer windows on it, and shows **"safe to unplug"** as soon as Android reports the drive unmounted or removed.
+- If the phone won't open its storage settings, the sheet explains where to find Unmount instead of failing silently.
+- Drive state refreshes when FoldDesk returns to the front; unplugged drives disappear from the desktop, taskbar and File Explorer.
+
+**Recycle Bin**
+- Three clearly separate parts: **FoldDesk Recycle Bin** (fully managed), **Device media trash** (Android MediaStore; Android confirms every change) and **Samsung My Files / Gallery Trash** (private to Samsung; shortcuts only).
+- Each item shows its original location, deletion time, size, and whether it can be restored.
+- If the original folder is gone, FoldDesk asks: recreate the folder, or restore to the top of the location.
+- Restore never overwrites: a name clash becomes "name (restored).ext".
+- **Delete permanently** and **Empty FoldDesk bin** both ask for confirmation; emptying never touches Android's or Samsung's trash.
+- Optional retention: keep until emptied (default), 30 or 60 days.
+- Data safety: items on an unplugged drive are kept (they used to be dropped from the list); an item moved into the bin just before FoldDesk was stopped is recovered on the next start.
+- File Explorer's Delete dialog now leads with **Move to Recycle Bin**.
+
+**Tests**: unit tests for drive-state mapping, settings fallback, URI-on-drive detection and every Recycle Bin path (recycle → restore, name clash, missing folder, delete permanently, empty, unplugged drive, retention, failures, process death, index from 1.20.2); Robolectric UI tests and screenshots at phone and unfolded sizes, rotation and activity recreation.
+
 ## 1.20.2 — clear version label, signing-key migration guide
 - **Version label:** one format everywhere. The top bar and Start show "1.20.2"; Settings, Update and bug reports show "1.20.2 (build N · code M)". Build N is the GitHub run and matches the release tag; code M = N + 100 is Android's version code. (1.20.1's top bar showed only "build 113", which looked inconsistent with version code 213.)
 - **Signing-key change guide:** when an update is genuine (SHA-256 matches the release) but signed with a different key, FoldDesk shows "needs a one-time reinstall" and a 4-step guide instead of a download error: save a backup (shows when it was saved), save the verified APK to Download, open App info to uninstall (enabled only after steps 1–2), then install and restore. Applies to installs of 1.20.1 or later; 1.20.0 and older can't be changed retroactively.

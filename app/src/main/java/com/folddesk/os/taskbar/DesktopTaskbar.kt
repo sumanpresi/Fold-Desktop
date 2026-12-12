@@ -302,7 +302,7 @@ Surface(
                 }
             }
 
-            // Bottom-left corner: attached USB drives / SD cards (tap for Open / Eject).
+            // Bottom-left corner: attached USB drives / SD cards (tap for Open / Prepare to remove).
             if (driveLabels.isNotEmpty()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

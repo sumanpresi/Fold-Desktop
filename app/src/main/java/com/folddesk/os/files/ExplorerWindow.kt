@@ -862,8 +862,7 @@ fun ExplorerWindow(
                             },
                             onStatusMessage = onStatusMessage,
                             onOpenPhoneTrash = onOpenPhoneTrash,
-                            onOpenGalleryTrash = onOpenGalleryTrash,
-                            largeIcons = pcTiles
+                            onOpenGalleryTrash = onOpenGalleryTrash
                         )
                     } else if (currentDoc == null) {
                         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1308,8 +1307,8 @@ fun ExplorerWindow(
             title = { Text("Delete ${if (targets.size == 1) "'${targets.first().name}'" else "${targets.size} items"}?") },
             text = {
                 Text(
-                    if (canRecycle) "Move to the Recycle bin (you can restore it later), or delete permanently."
-                    else "This deletes permanently and can't be undone."
+                    if (canRecycle) "Move to FoldDesk's Recycle Bin (you can restore it later), or delete permanently (can't be undone)."
+                    else "This location can't keep deleted items in the Recycle Bin, so this deletes permanently and can't be undone."
                 )
             },
             confirmButton = {
@@ -1326,7 +1325,7 @@ fun ExplorerWindow(
                             selected = emptySet()
                             reloadKey++
                         }
-                    }) { Text("Recycle bin") }
+                    }) { Text("Move to Recycle Bin", fontWeight = FontWeight.SemiBold) }
                     TextButton(onClick = {
                         deleteTargets = emptyList()
                         scope.launch {
@@ -1875,200 +1874,3 @@ private fun PhoneFolderTile(label: String, sub: String, onOpen: () -> Unit, onDi
     }
 }
 
-/**
- * Recycle bin like Windows: items deleted in File Explorer plus the phone's own Trash (photos, videos, music and
- * files other apps moved to Android's Trash), in one list. Restore puts them back; Delete permanently removes them.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun RecycleBinView(
-    bin: RecycleBin,
-    rootLabelOf: (String) -> String,
-    onStatusMessage: (String) -> Unit,
-    onOpenPhoneTrash: () -> Unit,
-    onOpenGalleryTrash: () -> Unit = {},
-    largeIcons: Boolean = false
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var entries by remember { mutableStateOf<List<RecycledEntry>?>(null) }
-    var phoneItems by remember { mutableStateOf<List<PhoneTrashItem>>(emptyList()) }
-    var phoneAllowed by remember { mutableStateOf(PhoneTrash.hasPermission(context)) }
-    var reload by remember { mutableIntStateOf(0) }
-    var sel by remember { mutableStateOf(setOf<String>()) }
-    var confirmEmpty by remember { mutableStateOf(false) }
-    // Android's own Restore / Delete confirmation for phone Trash items.
-    val systemConfirm = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
-    ) { reload++ }
-    val askPermission = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
-    ) { res -> phoneAllowed = res.values.any { it } || PhoneTrash.hasPermission(context); reload++ }
-    fun confirmWithAndroid(pi: android.app.PendingIntent?) {
-        if (pi == null) { onStatusMessage("Android didn't allow that change."); return }
-        runCatching { systemConfirm.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build()) }
-    }
-
-    LaunchedEffect(reload, phoneAllowed) {
-        entries = bin.list()
-        phoneItems = if (phoneAllowed) PhoneTrash.list(context) else emptyList()
-        val keys = entries.orEmpty().map { it.binUri } + phoneItems.map { it.uri.toString() }
-        sel = sel.filter { it in keys }.toSet()
-    }
-    val list = entries.orEmpty()
-    val chosen = list.filter { it.binUri in sel }
-    val chosenPhone = phoneItems.filter { it.uri.toString() in sel }
-    val total = list.size + phoneItems.size
-
-    fun restoreChosen() {
-        scope.launch {
-            if (chosen.isNotEmpty()) {
-                val ok = chosen.count { bin.restore(it) }
-                onStatusMessage("Restored $ok of ${chosen.size} item(s) to where they were.")
-            }
-            if (chosenPhone.isNotEmpty()) confirmWithAndroid(PhoneTrash.restoreRequest(context, chosenPhone.map { it.uri }))
-            sel = emptySet(); reload++
-        }
-    }
-    fun deleteChosen() {
-        scope.launch {
-            if (chosen.isNotEmpty()) {
-                val ok = chosen.count { bin.deleteForever(it) }
-                onStatusMessage("Deleted $ok item(s) permanently.")
-            }
-            if (chosenPhone.isNotEmpty()) confirmWithAndroid(PhoneTrash.deleteRequest(context, chosenPhone.map { it.uri }))
-            sel = emptySet(); reload++
-        }
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        // In a narrow window the labels used to wrap letter by letter ("E m p t y…") and push the list out of view.
-        // Below 560dp the buttons show icons only, and the Empty button text stays on one line.
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val wide = maxWidth >= 560.dp
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-                ToolbarButton(Icons.Default.RestoreFromTrash, "Restore", enabled = sel.isNotEmpty(), showLabel = wide) { restoreChosen() }
-                ToolbarButton(Icons.Default.Delete, "Delete permanently", enabled = sel.isNotEmpty(), showLabel = wide) { deleteChosen() }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { confirmEmpty = true }, enabled = total > 0) {
-                    Text(if (wide) "Empty Recycle bin" else "Empty bin", maxLines = 1, softWrap = false)
-                }
-            }
-        }
-        HorizontalDivider()
-        if (PhoneTrash.supported && !phoneAllowed) {
-            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    com.folddesk.os.ui.theme.Win11RecycleBinIcon(30.dp, full = true)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "Show the phone's Trash here too: photos, videos, music and files you deleted in other apps.",
-                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = { askPermission.launch(PhoneTrash.permissions()) }) { Text("Allow") }
-                }
-            }
-        }
-        if (entries == null) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("Loading…") }
-        // Scrolls in a short window, so the text and the Trash buttons are never cut off.
-        else if (total == 0) Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
-        ) {
-            com.folddesk.os.ui.theme.Win11RecycleBinIcon(56.dp)
-            Text("Nothing here.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-            Text(
-                (if (phoneAllowed) "Files deleted in File Explorer or in Android's shared Trash would show here. "
-                else "Files you delete in File Explorer come here first. ") +
-                    "Files deleted in Samsung My Files or Gallery are in their own Trash, which other apps can't read.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 460.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                OutlinedButton(onClick = onOpenPhoneTrash) { Text("Open My Files Trash") }
-                OutlinedButton(onClick = onOpenGalleryTrash) { Text("Open Gallery Trash") }
-            }
-        } else {
-            // One row model for both kinds, so Details and Large icons work the same way.
-            data class Row4(val key: String, val item: SafFileItem, val from: String, val date: String, val thumb: Boolean)
-            val rows = list.map { e ->
-                Row4(e.binUri, SafFileItem(Uri.parse(e.binUri), e.name, e.isDirectory, "", e.sizeBytes, e.deletedAt),
-                    "From ${e.locationLabel(rootLabelOf(e.rootUri))}", "Deleted " + ExplorerPolicy.formatDate(e.deletedAt), false)
-            } + phoneItems.map { t ->
-                Row4(t.uri.toString(), SafFileItem(t.uri, t.name, false, t.mimeType, t.sizeBytes, t.expiresAtMillis),
-                    "Phone Trash · ${t.folder.ifBlank { "Phone storage" }}",
-                    "Removed for good " + ExplorerPolicy.formatDate(t.expiresAtMillis).substringBefore(' '), true)
-            }
-            fun toggleKey(k: String) { sel = if (k in sel) sel - k else sel + k }
-            if (largeIcons) LazyVerticalGrid(columns = GridCells.Adaptive(116.dp), modifier = Modifier.weight(1f).fillMaxWidth().padding(6.dp)) {
-                items(rows.size, key = { rows[it].key }) { i ->
-                    val r = rows[i]; val on = r.key in sel
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(4.dp).clip(RoundedCornerShape(6.dp))
-                            .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
-                            .clickable { toggleKey(r.key) }.padding(6.dp)
-                    ) {
-                        ItemThumb(r.item, 76.dp)
-                        Spacer(Modifier.height(4.dp))
-                        Text(r.item.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                    }
-                }
-            } else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                items(rows, key = { it.key }) { r ->
-                    val on = r.key in sel
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 1.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
-                            .clickable { toggleKey(r.key) }
-                            .padding(horizontal = 6.dp, vertical = 7.dp)
-                    ) {
-                        Checkbox(checked = on, onCheckedChange = { toggleKey(r.key) }, modifier = Modifier.size(32.dp))
-                        ItemThumb(r.item, 22.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(r.item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(r.from, style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Text(r.date, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.width(170.dp))
-                        Text(ExplorerPolicy.formatSize(r.item), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, modifier = Modifier.width(72.dp))
-                    }
-                }
-            }
-        }
-        HorizontalDivider()
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
-            Text(
-                "Samsung's own Trash:",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
-            )
-            TextButton(onClick = onOpenPhoneTrash) { Text("My Files") }
-            TextButton(onClick = onOpenGalleryTrash) { Text("Gallery") }
-        }
-    }
-    if (confirmEmpty) AlertDialog(
-        onDismissRequest = { confirmEmpty = false },
-        title = { Text("Empty the Recycle bin?") },
-        text = { Text("$total item(s) will be deleted permanently." + if (phoneItems.isNotEmpty()) " Android will ask once more for the ${phoneItems.size} item(s) in the phone's Trash." else "") },
-        confirmButton = {
-            TextButton(onClick = {
-                confirmEmpty = false
-                scope.launch {
-                    val ok = list.count { bin.deleteForever(it) }
-                    if (list.isNotEmpty()) onStatusMessage("Emptied the Recycle bin ($ok item(s) deleted).")
-                    if (phoneItems.isNotEmpty()) confirmWithAndroid(PhoneTrash.deleteRequest(context, phoneItems.map { it.uri }))
-                    reload++
-                }
-            }) { Text("Empty", color = MaterialTheme.colorScheme.error) }
-        },
-        dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text("Cancel") } }
-    )
-}

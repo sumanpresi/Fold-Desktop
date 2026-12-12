@@ -7,7 +7,6 @@ import android.os.Environment
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import android.provider.DocumentsContract
-import android.provider.Settings
 
 /** A removable drive (USB OTG stick, SD card) that is currently attached and mounted. */
 data class ExternalDrive(
@@ -36,7 +35,7 @@ data class StorageLocation(
 
 /**
  * Finds attached removable drives and the folders FoldDesk may open on them.
- * Android does not let ordinary apps unmount drives, so "Eject" opens the system storage screen.
+ * Android does not let ordinary apps unmount drives, so "Prepare to remove" ends on Android's own storage page.
  */
 class ExternalDrives(private val context: Context) {
     private val storageManager = context.getSystemService(StorageManager::class.java)
@@ -137,41 +136,38 @@ class ExternalDrives(private val context: Context) {
     }
 
     /**
-     * Opens the drive's own system page, the one with the "Unmount" button. Normal apps are not allowed to
-     * unmount drives themselves (that needs a system-only permission), so this is the closest one-tap route.
-     *
-     * Android's Settings app answers DOCUMENT_ROOT_SETTINGS for a storage root with that volume's page
-     * (the same page the Files app opens from "Storage settings"). Samsung's generic storage screens
-     * ("Manage storage" / Device care) don't list USB drives, so they are only a last resort.
-     *
-     * Returns which kind of page opened: the drive's own page, a general settings page, or none.
+     * The drive's current Android state ("mounted", "unmounted", ...), or null once Android no longer lists it.
+     * Reads all volumes (not only mounted ones), so an unmounted drive is still found.
      */
-    fun openEjectScreen(drive: ExternalDrive): EjectScreen {
-        val rootIds = buildList {
-            grantedTreeFor(drive)?.let { t ->
-                runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(t)).substringBefore(':') }.getOrNull()?.let { add(it) }
+    fun stateOf(driveId: String, aliases: Set<String> = emptySet()): String? = runCatching {
+        storageManager.storageVolumes.firstOrNull { v ->
+            v.isRemovable && !v.isPrimary && run {
+                val id = v.uuid ?: v.getDescription(context)
+                id.equals(driveId, ignoreCase = true) || aliases.any { it.equals(id, ignoreCase = true) }
             }
-            add(drive.id); addAll(drive.aliases)
-            add(drive.id.uppercase())
-        }.filter { it.isNotBlank() && it != "primary" }.distinct()
+        }?.state
+    }.getOrNull()
 
-        for (root in rootIds) {
-            val i = Intent(ACTION_DOCUMENT_ROOT_SETTINGS)
-                .setDataAndType(DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, root), DocumentsContract.Root.MIME_TYPE_ITEM)
-            if (launch(i)) return EjectScreen.DRIVE_PAGE
+    /**
+     * Opens the page with the drive's Unmount button. Normal apps are not allowed to unmount drives themselves
+     * (that needs a system-only permission), so this is the closest route. Android's Settings app answers
+     * DOCUMENT_ROOT_SETTINGS for a storage root with that volume's own page; general storage pages are fallbacks.
+     */
+    fun openRemovalSettings(drive: ExternalDrive): DriveRemoval.Outcome {
+        val granted = grantedTreeFor(drive)?.let { t ->
+            runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(t)).substringBefore(':') }.getOrNull()
         }
-        val fallbacks = listOf(
-            // AOSP / One UI page listing portable storage (USB storage, SD card) with their Unmount options.
-            Intent().setClassName("com.android.settings", "com.android.settings.Settings\$StorageSettingsActivity"),
-            Intent().setClassName("com.android.settings", "com.android.settings.Settings\$StorageDashboardActivity"),
-            Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS)
-        )
-        for (i in fallbacks) if (launch(i)) return EjectScreen.GENERAL
-        return EjectScreen.NONE
+        val targets = DriveRemoval.settingsTargets(DriveRemoval.rootIds(granted, drive.id, drive.aliases))
+        return DriveRemoval.openFirst(targets) { t ->
+            val intent = when (t) {
+                is DriveRemoval.SettingsTarget.DriveRoot -> Intent(ACTION_DOCUMENT_ROOT_SETTINGS)
+                    .setDataAndType(DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, t.rootId), DocumentsContract.Root.MIME_TYPE_ITEM)
+                is DriveRemoval.SettingsTarget.Screen -> Intent().setClassName(t.packageName, t.className)
+                is DriveRemoval.SettingsTarget.Action -> Intent(t.action)
+            }
+            launch(intent)
+        }
     }
-
-    enum class EjectScreen { DRIVE_PAGE, GENERAL, NONE }
 
     private fun launch(i: Intent): Boolean = runCatching {
         context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
