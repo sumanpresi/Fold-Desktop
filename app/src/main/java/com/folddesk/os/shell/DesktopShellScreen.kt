@@ -670,7 +670,7 @@ fun DesktopShellScreen(
                                 label = drive.label,
                                 iconSizeDp = deskIconDp,
                                 onOpen = { viewModel.openDrive(drive)?.let(onRequestDriveAccess) },
-                                onEject = { viewModel.ejectDrive(drive) }
+                                onEject = { viewModel.requestPrepareToRemove(drive) }
                             )
                             else -> DesktopAddTile(iconSizeDp = deskIconDp) { showAddAppDialog = true }
                         }
@@ -848,7 +848,7 @@ fun DesktopShellScreen(
                                         if (intent != null) onRequestDriveAccess(intent) else if (d == null) onRequestAddLocation()
                                     },
                                     onEjectDrive = { cap ->
-                                        viewModel.driveFor(cap.volumeId, cap.label)?.let { viewModel.ejectDrive(it) }
+                                        viewModel.driveFor(cap.volumeId, cap.label)?.let { viewModel.requestPrepareToRemove(it) }
                                             ?: viewModel.pushNotification("${cap.label} is no longer attached.")
                                     },
                                     onOpenInNewWindow = { root, segs ->
@@ -1156,35 +1156,45 @@ fun DesktopShellScreen(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(10.dp)
-                            .width(300.dp)
+                            .width(320.dp)
                             .zIndex(OVERLAY_Z + 2f)
                     ) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("External storage", style = MaterialTheme.typography.titleSmall)
                             drives.forEach { d ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Usb, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(Modifier.width(8.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(d.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (d.readOnly) Text("Read-only", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Usb, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(d.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(if (d.readOnly) "Connected (read-only)" else "Connected", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                     }
-                                    TextButton(onClick = {
-                                        showDrivesPanel = false
-                                        viewModel.openDrive(d)?.let(onRequestDriveAccess)
-                                    }) { Text("Open") }
-                                    TextButton(onClick = {
-                                        showDrivesPanel = false
-                                        viewModel.ejectDrive(d)
-                                    }) {
-                                        Icon(Icons.Default.Eject, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(2.dp))
-                                        Text("Eject")
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(
+                                            onClick = {
+                                                showDrivesPanel = false
+                                                viewModel.openDrive(d)?.let(onRequestDriveAccess)
+                                            },
+                                            modifier = Modifier.semantics { contentDescription = "Open ${d.label}" }
+                                        ) { Text("Open") }
+                                        TextButton(
+                                            onClick = {
+                                                showDrivesPanel = false
+                                                viewModel.requestPrepareToRemove(d)
+                                            },
+                                            modifier = Modifier.semantics { contentDescription = "Prepare to remove ${d.label}" }
+                                        ) {
+                                            Icon(Icons.Default.Eject, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Prepare to remove")
+                                        }
                                     }
                                 }
                             }
                             Text(
-                                "Eject opens Android's storage screen: tap the drive there and choose Unmount before unplugging.",
+                                "FoldDesk stops using the drive, then Android does the final unmount on its storage page.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1409,6 +1419,15 @@ fun DesktopShellScreen(
             )
         }
 
+        val removalSheet by viewModel.removalSheet.collectAsState()
+        removalSheet?.let { sheet ->
+            PrepareToRemoveDialog(
+                sheet = sheet,
+                onConfirm = { viewModel.confirmPrepareToRemove() },
+                onDismiss = { viewModel.dismissPrepareToRemove() }
+            )
+        }
+
         val keyGuideOpen by com.folddesk.os.support.KeyChangeGuide.open.collectAsState()
         if (keyGuideOpen) {
             com.folddesk.os.support.KeyChangeDialog(
@@ -1513,7 +1532,7 @@ private fun DesktopDriveTile(label: String, iconSizeDp: Int, onOpen: () -> Unit,
         }
         DropdownMenu(expanded = menuOpen && !dragging, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(text = { Text("Open") }, onClick = { menuOpen = false; onOpen() })
-            DropdownMenuItem(text = { Text("Eject safely") }, onClick = { menuOpen = false; onEject() })
+            DropdownMenuItem(text = { Text("Prepare to remove…") }, onClick = { menuOpen = false; onEject() })
         }
     }
 }

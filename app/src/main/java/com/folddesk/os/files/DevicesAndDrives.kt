@@ -283,7 +283,7 @@ fun Win11DriveTile(
             Spacer(Modifier.width(4.dp))
             androidx.compose.material3.IconButton(
                 onClick = onEject,
-                modifier = Modifier.size(36.dp).semantics { contentDescription = "Eject $title" }
+                modifier = Modifier.size(48.dp).semantics { contentDescription = "Prepare to remove $title" }
             ) {
                 Icon(Icons.Default.Eject, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
             }

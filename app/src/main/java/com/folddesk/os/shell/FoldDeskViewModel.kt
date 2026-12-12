@@ -1245,12 +1245,25 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     private val _drives = MutableStateFlow<List<ExternalDrive>>(emptyList())
     val drives: StateFlow<List<ExternalDrive>> = _drives.asStateFlow()
 
-    fun refreshDrives() {
+    /** Re-reads attached drives; returns true if a drive was attached or removed. */
+    fun refreshDrives(): Boolean {
         val now = externalDrives.attachedDrives()
         val before = _drives.value.map { it.id }.toSet()
         now.filter { it.id !in before }.forEach { pushNotification("${it.label} attached.") }
         _drives.value.filter { d -> now.none { it.id == d.id } }.forEach { pushNotification("${it.label} removed.") }
+        val changed = now.map { it.id }.toSet() != before
         _drives.value = now
+        refreshRemovalSheet()
+        return changed
+    }
+
+    /**
+     * FoldDesk came back to the front (for example from Android's storage page): re-check drives at once.
+     * The location list is rebuilt only if drives changed: rebuilding asks cloud apps for folder names on the main
+     * thread, which must not happen on every resume.
+     */
+    fun onAppResumed() {
+        if (refreshDrives()) bumpStorageLocations()
     }
 
     fun storageLocations(): List<StorageLocation> = externalDrives.grantedLocations()
@@ -1283,35 +1296,87 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     fun labelForTree(treeUri: String): String =
         externalDrives.grantedLocations().firstOrNull { it.uri == treeUri }?.label ?: "External drive"
 
+    // ---------- Prepare to remove (USB drives / SD cards) ----------
+
+    /** The "Prepare to remove" sheet: which drive, its live Android status, and how far the user got. */
+    data class RemovalSheet(
+        val driveId: String,
+        val label: String,
+        val aliases: Set<String>,
+        val status: com.folddesk.os.androidintegration.DriveRemoval.Status,
+        val phase: Phase = Phase.CONFIRM,
+        val message: String? = null,
+        /** Open windows (other than File Explorer) using files on this drive: "report.txt (Text editor)". */
+        val windowsInUse: List<String> = emptyList()
+    ) {
+        enum class Phase { CONFIRM, WAITING_FOR_ANDROID }
+    }
+
+    private val _removalSheet = MutableStateFlow<RemovalSheet?>(null)
+    val removalSheet: StateFlow<RemovalSheet?> = _removalSheet.asStateFlow()
+
+    private fun volumeIdsOf(driveId: String, aliases: Set<String>): Set<String> = aliases + driveId + driveId.uppercase()
+
+    private fun windowsOnDrive(ids: Set<String>): List<DesktopWindow> = windows.value.filter { w ->
+        val p = w.payload
+        listOf(p.uri, p.leftRootUri, p.rightRootUri).any { com.folddesk.os.androidintegration.DriveRemoval.uriIsOnVolume(it, ids) }
+    }
+
+    /** Opens the "Prepare to remove" sheet for [drive]; nothing changes until the user confirms. */
+    fun requestPrepareToRemove(drive: ExternalDrive) {
+        val ids = volumeIdsOf(drive.id, drive.aliases)
+        _removalSheet.value = RemovalSheet(
+            driveId = drive.id,
+            label = drive.label,
+            aliases = drive.aliases,
+            status = com.folddesk.os.androidintegration.DriveRemoval.statusFor(externalDrives.stateOf(drive.id, drive.aliases) ?: "mounted"),
+            windowsInUse = windowsOnDrive(ids).filter { it.appType != InternalAppType.FILE_MANAGER }.map { "${it.title} (${it.appType.defaultTitle})" }
+        )
+    }
+
+    fun dismissPrepareToRemove() { _removalSheet.value = null }
+
+    /** Tests only: shows the sheet without a real StorageVolume. */
+    @androidx.annotation.VisibleForTesting
+    internal fun showRemovalSheetForTest(sheet: RemovalSheet) { _removalSheet.value = sheet }
+
     /**
-     * Eject: closes every File Explorer window that is showing the drive (so no file is left open on it),
-     * then opens Android's unmount screen for it. Android does not let ordinary apps unmount drives themselves.
+     * The user confirmed: close FoldDesk's File Explorer windows on the drive (no file is left open there), then open
+     * Android's storage page, where the user taps Unmount. Android does not let ordinary apps unmount drives.
      */
-    fun ejectDrive(drive: ExternalDrive) {
+    fun confirmPrepareToRemove() {
+        val sheet = _removalSheet.value ?: return
+        val drive = _drives.value.firstOrNull { it.id == sheet.driveId }
+        if (drive == null) {
+            _removalSheet.value = sheet.copy(
+                status = com.folddesk.os.androidintegration.DriveRemoval.Status.REMOVED,
+                phase = RemovalSheet.Phase.WAITING_FOR_ANDROID,
+                message = "${sheet.label} is no longer attached."
+            )
+            return
+        }
+        val ids = volumeIdsOf(drive.id, drive.aliases)
         val tree = externalDrives.grantedTreeFor(drive)
-        if (tree != null) {
-            val showing = windows.value.filter {
-                it.appType == InternalAppType.FILE_MANAGER && it.payload.leftRootUri == tree
-            }
-            showing.forEach { closeWindow(it.id) }
-        }
-        val samsungPath = "Settings > Battery and device care > Storage > ⋮ > Advanced > ${drive.label} > Unmount"
-        when (externalDrives.openEjectScreen(drive)) {
-            com.folddesk.os.androidintegration.ExternalDrives.EjectScreen.DRIVE_PAGE -> {
-                toast("Tap Unmount to safely remove ${drive.label}")
-                pushNotification("FoldDesk closed its files on ${drive.label}. Tap Unmount on the page that opened, then unplug the drive.")
-            }
-            com.folddesk.os.androidintegration.ExternalDrives.EjectScreen.GENERAL -> {
-                toast("Open ${drive.label} here, then tap Unmount")
-                pushNotification("FoldDesk closed its files on ${drive.label}. To unmount it on a Samsung phone: $samsungPath.")
-            }
-            com.folddesk.os.androidintegration.ExternalDrives.EjectScreen.NONE -> {
-                toast("Couldn't open storage settings")
-                pushNotification("Couldn't open Android settings. Unmount ${drive.label} from $samsungPath.")
-            }
-        }
+        windows.value.filter { w ->
+            w.appType == InternalAppType.FILE_MANAGER &&
+                (w.payload.leftRootUri == tree || windowsOnDrive(ids).any { it.id == w.id })
+        }.forEach { closeWindow(it.id) }
+        val outcome = externalDrives.openRemovalSettings(drive)
+        val msg = com.folddesk.os.androidintegration.DriveRemoval.messageFor(outcome, drive.label)
+        _removalSheet.value = sheet.copy(phase = RemovalSheet.Phase.WAITING_FOR_ANDROID, message = msg)
+        pushNotification("FoldDesk released ${drive.label}. $msg")
         bumpStorageLocations()
     }
+
+    /** Re-reads the drive's Android state for the open sheet (on resume and every few seconds). */
+    private fun refreshRemovalSheet() {
+        val sheet = _removalSheet.value ?: return
+        val status = com.folddesk.os.androidintegration.DriveRemoval.statusFor(externalDrives.stateOf(sheet.driveId, sheet.aliases))
+        if (status != sheet.status) _removalSheet.value = sheet.copy(status = status)
+    }
+
+    /** Kept for callers from older code paths: now asks first. */
+    fun ejectDrive(drive: ExternalDrive) = requestPrepareToRemove(drive)
 
     private fun persistCurrentWorkspace() {
         viewModelScope.launch { persistCurrentWorkspaceSuspend() }

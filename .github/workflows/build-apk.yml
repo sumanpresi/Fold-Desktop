@@ -1,10 +1,15 @@
 name: Build, test & release FoldDesk OS
 
-# Two jobs:
-#  - verify:  runs for pull requests, pushes and manual runs. Read-only token; never references signing secrets.
-#  - release: runs only for main (a push to main, or "Run workflow" on main), after verify passed. Only this job
-#             references the FOLDDESK_* signing secrets, which live in the protected "release" environment
-#             (deployment branches: main only), so a branch or pull request can't read them even if it edits this file.
+# Three jobs:
+#  - verify:     runs for pull requests, pushes and manual runs. Read-only token; never references signing secrets.
+#  - release:    main only (push, or "Run workflow" on main with mode "release"), after verify passed. Signs, verifies
+#                and publishes a GitHub Release.
+#  - signed-qa:  main only, manual "Run workflow" with mode "qa", after verify passed. Signs and verifies exactly like
+#                release, then uploads the APK and its SHA-256 as a workflow artifact only: no Release, tag or
+#                pre-release. Read-only token, so it cannot create releases even by mistake.
+# Only release and signed-qa reference the FOLDDESK_* signing secrets. They live in the protected "release"
+# environment (deployment branches: main only; required reviewer), so a branch or pull request can't read them even
+# if it edits this file, and nothing is signed without the owner's approval.
 
 on:
   push:
@@ -12,6 +17,12 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "release = publish a GitHub Release; qa = signed APK as a workflow artifact only (no release)"
+        type: choice
+        options: [ release, qa ]
+        default: release
 
 # Default for every job: read-only. Jobs ask for more only where needed.
 permissions:
@@ -111,6 +122,11 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
 
+      # Release-only configuration (R8 shrinking, resource shrinking, release lint) is checked on every pull request too.
+      # No signing secrets exist in this job, so this release APK is unsigned and is never uploaded or published.
+      - name: Run Android Lint on the release variant and build an unsigned release APK
+        run: gradle lintRelease assembleRelease --stacktrace
+
       # Debug builds use the public shared key, so they are kept only as a run artifact and never published.
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
@@ -121,11 +137,13 @@ jobs:
 
   release:
     needs: verify
-    # Trusted code only: main, from a push to it or "Run workflow" started on it.
+    # Trusted code only: main, from a push to it or "Run workflow" on it in release mode.
     # Never pull requests, never another branch picked in "Run workflow".
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'release'))
     runs-on: ubuntu-latest
-    # The signing secrets are stored in this environment; its deployment-branch rule allows main only.
+    # The signing secrets are stored in this environment; it allows main only and needs the owner's approval.
     environment: release
     permissions:
       contents: write   # create the GitHub Release
@@ -187,16 +205,7 @@ jobs:
           KS_PASS: ${{ secrets.FOLDDESK_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.FOLDDESK_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.FOLDDESK_KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/folddesk-release.jks"
-            echo "path=${RUNNER_TEMP}/folddesk-release.jks" >> "$GITHUB_OUTPUT"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=No release published::The 'release' environment has no signing secrets (FOLDDESK_KEYSTORE_BASE64, FOLDDESK_KEYSTORE_PASSWORD, FOLDDESK_KEY_ALIAS, FOLDDESK_KEY_PASSWORD). Nothing was published."
-            echo "### No release published: the 'release' environment has no signing secrets yet." >> "$GITHUB_STEP_SUMMARY"
-          fi
+        run: bash .github/scripts/decode-release-keystore.sh
 
       - name: Build release APK (private key)
         if: steps.keystore.outputs.signed == 'true'
@@ -214,26 +223,7 @@ jobs:
       - name: Verify the release APK (signed with the private key, not debuggable, safe permissions)
         id: verify
         if: steps.keystore.outputs.signed == 'true'
-        run: |
-          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" verify --verbose --print-certs "$APK" > signing.txt
-          cat signing.txt
-          CERT=$(grep -m1 'certificate SHA-256 digest' signing.txt | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
-          SHARED=$(keytool -list -v -keystore app/folddesk-shared-debug.jks -storepass folddesk -alias folddesk | grep -m1 'SHA256:' | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
-          echo "Release certificate SHA-256: $CERT"
-          if [ -z "$CERT" ]; then echo "Release APK is not signed"; exit 1; fi
-          if [ "$CERT" = "$SHARED" ]; then echo "Release APK is signed with the public shared key; refusing to publish"; exit 1; fi
-          "$BT/aapt2" dump badging "$APK" > badging.txt
-          head -1 badging.txt
-          if grep -q "application-debuggable" badging.txt; then echo "Release APK is debuggable"; exit 1; fi
-          grep -q "launchable-activity: name='com.folddesk.os.MainActivity'" badging.txt
-          # Play Protect blocks sideloaded installs (India and other regions) of apps declaring some of these; never ship them.
-          MANIFEST=$("$BT/aapt2" dump xmltree "$APK" --file AndroidManifest.xml)
-          for p in BIND_NOTIFICATION_LISTENER_SERVICE BIND_ACCESSIBILITY_SERVICE RECEIVE_SMS READ_SMS QUERY_ALL_PACKAGES MANAGE_EXTERNAL_STORAGE; do
-            if echo "$MANIFEST" | grep -q "$p"; then echo "APK declares $p, which FoldDesk must not ship"; exit 1; fi
-          done
-          echo "cert=$CERT" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/verify-release-apk.sh "$(ls app/build/outputs/apk/release/*.apk | head -1)"
 
       - name: Publish one signed APK as a GitHub Release
         if: steps.keystore.outputs.signed == 'true'
@@ -263,3 +253,105 @@ jobs:
             --title "FoldDesk OS ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
             --notes-file release-notes.md
           echo "### Published $TAG — SHA-256 \`$SHA\`" >> "$GITHUB_STEP_SUMMARY"
+
+  signed-qa:
+    needs: verify
+    # Manual "Run workflow" on main in qa mode only. Never pushes, pull requests or other branches.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'qa'
+    runs-on: ubuntu-latest
+    # Same protected environment as release: main only, owner approval required before any secret is available.
+    environment: release
+    # Read-only: this job cannot create Releases, tags or pre-releases. Artifact upload needs no repository write access.
+    permissions:
+      contents: read
+
+    steps:
+      - name: Confirm this is a manual QA run on trusted main code
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then echo "Refusing: $GITHUB_REF is not main"; exit 1; fi
+          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] || [ "$MODE" != "qa" ]; then echo "Refusing: not a manual QA run"; exit 1; fi
+
+      - name: Checkout main at the verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+          cache-read-only: true
+
+      - name: Run Android Lint on the release variant (errors fail the build)
+        run: gradle lintRelease --stacktrace
+
+      - name: Decode private release keystore (release environment secrets)
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.FOLDDESK_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.FOLDDESK_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FOLDDESK_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.FOLDDESK_KEY_PASSWORD }}
+        run: bash .github/scripts/decode-release-keystore.sh
+
+      - name: Build release APK (private key), same task as production
+        if: steps.keystore.outputs.signed == 'true'
+        env:
+          FOLDDESK_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          FOLDDESK_KEYSTORE_PASSWORD: ${{ secrets.FOLDDESK_KEYSTORE_PASSWORD }}
+          FOLDDESK_KEY_ALIAS: ${{ secrets.FOLDDESK_KEY_ALIAS }}
+          FOLDDESK_KEY_PASSWORD: ${{ secrets.FOLDDESK_KEY_PASSWORD }}
+        run: gradle assembleRelease --stacktrace
+
+      - name: Clean up temporary release keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/folddesk-release.jks"
+
+      - name: Fail if nothing was signed
+        if: steps.keystore.outputs.signed != 'true'
+        run: |
+          echo "No signing secrets available; no QA APK."
+          exit 1
+
+      - name: Verify the signed APK exactly as production does
+        id: verify
+        run: bash .github/scripts/verify-release-apk.sh "$(ls app/build/outputs/apk/release/*.apk | head -1)"
+
+      - name: Prepare QA files (APK + SHA-256 only)
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          CERT: ${{ steps.verify.outputs.cert }}
+        run: |
+          mkdir -p qa
+          OUT="FoldDeskOS-${VERSION}-QA-build${GITHUB_RUN_NUMBER}.apk"
+          cp "$(ls app/build/outputs/apk/release/*.apk | head -1)" "qa/$OUT"
+          (cd qa && sha256sum "$OUT" > "$OUT.sha256")
+          ls -l qa; cat qa/*.sha256
+          {
+            echo "### Signed QA build (artifact only, not released)"
+            echo "APK: \`$OUT\`"
+            echo "APK SHA-256: \`$(awk '{print $1}' qa/$OUT.sha256)\`"
+            echo "Signing certificate SHA-256: \`$CERT\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload signed QA APK as a workflow artifact (no release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: FoldDeskOS-${{ needs.verify.outputs.version }}-signed-QA
+          path: qa/
+          if-no-files-found: error
+          retention-days: 7

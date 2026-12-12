@@ -73,4 +73,13 @@ class AppUpdaterTest {
         val f = java.io.File.createTempFile("folddesk", ".bin").apply { writeText("abc"); deleteOnExit() }
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", AppUpdater.sha256Of(f))
     }
+
+    @Test
+    fun autoCheckAsksGitHubAtMostEveryFewHours() {
+        val h = 60L * 60 * 1000
+        assertTrue(AppUpdater.shouldAutoCheck(0L, 10 * h))           // never checked
+        assertFalse(AppUpdater.shouldAutoCheck(10 * h, 11 * h))      // 1 hour ago: reuse the last answer
+        assertTrue(AppUpdater.shouldAutoCheck(10 * h, 13 * h))       // 3 hours ago: ask again
+        assertTrue(AppUpdater.shouldAutoCheck(10 * h, 9 * h))        // clock went backwards: ask again
+    }
 }
