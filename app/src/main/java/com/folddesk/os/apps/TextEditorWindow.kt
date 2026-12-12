@@ -304,7 +304,7 @@ fun TextEditorWindow(
             val defaultDoc = EditorDocumentEntity(
                 id = UUID.randomUUID().toString(),
                 title = "Welcome.md",
-                content = "# FoldDesk OS v1.2 Editor\n\nWrite plain text or **Markdown** here. Saves use atomic optimistic locking so concurrent windows never silently overwrite each other.",
+                content = "# FoldDesk OS Editor\n\nWrite plain text or **Markdown** here. Saves use atomic optimistic locking so concurrent windows never silently overwrite each other.",
                 isMarkdown = true,
                 revision = 1L
             )

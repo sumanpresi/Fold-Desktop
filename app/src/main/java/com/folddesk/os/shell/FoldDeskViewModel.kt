@@ -185,8 +185,9 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     private suspend fun removeDuplicateSamples() = runCatching {
         val docs = database.editorDocumentDao().observeAll().first()
             .filter {
-                it.title == "Welcome.md" && it.linkedUri == null && it.content == "# FoldDesk OS v1.2 Editor\n\nWrite plain text or " +
-                    "**Markdown** here. Saves use atomic optimistic locking so concurrent windows never silently overwrite each other."
+                it.title == "Welcome.md" && it.linkedUri == null && it.content.substringAfter("\n\n") == "Write plain text or " +
+                    "**Markdown** here. Saves use atomic optimistic locking so concurrent windows never silently overwrite each other." &&
+                    it.content.startsWith("# FoldDesk OS ") // old samples said "v1.2 Editor", new ones just "Editor"
             }
             .sortedBy { it.updatedAt }
         docs.drop(1).forEach { database.editorDocumentDao().delete(it) }
@@ -934,6 +935,8 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     /** OneDrive for File Explorer through Microsoft sign-in (accounts are loaded from FoldDesk's private storage). */
     val oneDriveClient = com.folddesk.os.onedrive.OneDriveClient(getApplication<android.app.Application>().also {
         com.folddesk.os.onedrive.OneDriveAccounts.load(it)
+        // v1.20.1: move any token an older version stored unencrypted into encrypted storage (or delete it).
+        runCatching { com.folddesk.os.onedrive.OneDriveSecureStore.migrateLegacy(it) }
     })
 
     fun disconnectOneDrive(email: String) {

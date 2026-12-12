@@ -49,16 +49,15 @@ object OneDriveAuth {
 
     private fun plain(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Refresh tokens are kept encrypted (AES-256), falling back to FoldDesk's private storage. */
-    private fun secure(context: Context): SharedPreferences = runCatching {
-        val key = androidx.security.crypto.MasterKey.Builder(context)
-            .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM).build()
-        androidx.security.crypto.EncryptedSharedPreferences.create(
-            context, "onedrive_tokens", key,
-            androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }.getOrElse { context.getSharedPreferences("onedrive_tokens_plain", Context.MODE_PRIVATE) }
+    /**
+     * Refresh tokens are kept only in encrypted storage (AES-256). If the phone's encrypted storage fails,
+     * this throws [SecureStorageUnavailableException] instead of falling back to unencrypted storage.
+     */
+    private fun secure(context: Context): TokenStore = OneDriveSecureStore.openEncrypted(context)
+
+    /** Null if encrypted storage works; otherwise the explanation to show before sign-in starts. */
+    fun secureStorageProblem(context: Context): String? =
+        runCatching { secure(context); null }.getOrElse { (it as? SecureStorageUnavailableException)?.message ?: SecureStorageUnavailableException.MESSAGE }
 
     fun clientId(context: Context): String? = plain(context).getString("client_id", null)?.trim()?.ifBlank { null }
 
@@ -76,6 +75,7 @@ object OneDriveAuth {
     /** Opens Microsoft's sign-in page. The browser comes back to FoldDesk through [REDIRECT_URI]. */
     fun begin(context: Context, loginHint: String? = null): Boolean {
         val id = clientId(context) ?: return false
+        if (secureStorageProblem(context) != null) return false
         val verifier = randomUrlSafe(48)
         val challenge = Base64.encodeToString(
             MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)),
@@ -134,7 +134,8 @@ object OneDriveAuth {
             val access = tokenJson.getString("access_token")
             val me = JSONObject(OneDriveClient.httpGet(access, "${OneDriveClient.GRAPH}/me?\$select=mail,userPrincipalName,displayName"))
             val email = me.optString("mail").ifBlank { me.optString("userPrincipalName") }.ifBlank { "OneDrive" }
-            secure(context).edit().putString("rt_$email", tokenJson.optString("refresh_token")).apply()
+            // Fails with SecureStorageUnavailableException (shown to the user) rather than saving it unencrypted.
+            secure(context).put("rt_$email", tokenJson.optString("refresh_token"))
             OneDriveTokens.put(email, access, tokenJson.optLong("expires_in", 3600))
             OneDriveAccounts.add(context, email)
             email
@@ -143,19 +144,20 @@ object OneDriveAuth {
 
     /** New access token from the stored refresh token (Microsoft rotates it, so the new one is saved). */
     fun refresh(context: Context, email: String): String? {
-        val rt = secure(context).getString("rt_$email", null)?.ifBlank { null } ?: return null
+        val store = runCatching { secure(context) }.getOrNull() ?: return null
+        val rt = store.get("rt_$email")?.ifBlank { null } ?: return null
         val id = clientId(context) ?: return null
         val json = runCatching {
             postForm("$AUTHORITY/token", mapOf("client_id" to id, "grant_type" to "refresh_token", "refresh_token" to rt, "scope" to SCOPES))
         }.getOrNull() ?: return null
-        json.optString("refresh_token").takeIf { it.isNotBlank() }?.let { secure(context).edit().putString("rt_$email", it).apply() }
+        json.optString("refresh_token").takeIf { it.isNotBlank() }?.let { store.put("rt_$email", it) }
         val access = json.optString("access_token").ifBlank { null } ?: return null
         OneDriveTokens.put(email, access, json.optLong("expires_in", 3600))
         return access
     }
 
     fun signOut(context: Context, email: String) {
-        secure(context).edit().remove("rt_$email").apply()
+        runCatching { secure(context).remove("rt_$email") }
         OneDriveTokens.forget(email)
         OneDriveAccounts.remove(context, email)
     }

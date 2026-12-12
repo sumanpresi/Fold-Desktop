@@ -1,4 +1,4 @@
-name: Build & Verify FoldDesk OS v1.2 APK
+name: Build, test & release FoldDesk OS
 
 on:
   push:
@@ -35,69 +35,100 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Run JVM Unit & Regression Tests
+      - name: Read app version
+        id: version
+        run: echo "name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+
+      # ---------- Quality gates: any failure here stops the run, so nothing is published ----------
+
+      - name: Run JVM unit & regression tests
         run: gradle testDebugUnitTest --stacktrace
 
-      - name: Publish UI screenshots from the Robolectric shell test
-        if: always()
+      - name: Run Android Lint (errors fail the build)
+        run: gradle lintDebug --stacktrace
+
+      - name: Publish test results, lint report and UI screenshots (readable from the API)
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(app/build/outputs/screenshots/*.png)
-          if [ ${#files[@]} -eq 0 ]; then echo "No screenshots"; exit 0; fi
+          mkdir -p ci-out
+          cp app/build/reports/lint-results-debug.txt ci-out/lint-results.txt 2>/dev/null || echo "(no lint report)" > ci-out/lint-results.txt
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          total = fail = skip = 0; lines = []
+          for f in sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml")):
+              s = ET.parse(f).getroot()
+              t, fl, er, sk = (int(s.get(k, 0)) for k in ("tests", "failures", "errors", "skipped"))
+              total += t; fail += fl + er; skip += sk
+              lines.append(f"{s.get('name')}: {t} tests, {fl + er} failed, {sk} skipped")
+              for c in s.iter("testcase"):
+                  for bad in list(c.findall("failure")) + list(c.findall("error")):
+                      lines.append(f"  FAILED {c.get('name')}: {(bad.get('message') or '')[:300]}")
+          open("ci-out/test-results.txt", "w").write(
+              f"Unit tests: {total} run, {fail} failed, {skip} skipped\n\n" + "\n".join(lines) + "\n")
+          PY
+          files=(ci-out/*.txt app/build/outputs/screenshots/*.png)
           gh release view ci-screenshots >/dev/null 2>&1 || \
-            gh release create ci-screenshots --prerelease --title "CI UI screenshots" \
-              --notes "Screenshots of the app shell rendered by the automated Robolectric test (latest run)."
+            gh release create ci-screenshots --prerelease --title "CI reports and UI screenshots" \
+              --notes "Latest CI run: unit-test results, lint report, and screenshots of the app shell rendered by the Robolectric test."
           gh release upload ci-screenshots "${files[@]}" --clobber
 
-      - name: Upload Unit Test Report
+      - name: Upload unit test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FoldDeskOS-v1.2-unit-test-report
+          name: FoldDeskOS-${{ steps.version.outputs.name }}-unit-test-report
           path: app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: warn
 
-      - name: Run Android Lint
-        run: gradle lintDebug --stacktrace
-
-      - name: Upload Android Lint Report
+      - name: Upload Android Lint report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FoldDeskOS-v1.2-lint-report
-          path: app/build/reports/lint-results-debug.html
+          name: FoldDeskOS-${{ steps.version.outputs.name }}-lint-report
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.txt
           if-no-files-found: warn
 
-      - name: Build Debug APK
+      - name: Build debug APK
         run: gradle assembleDebug --stacktrace
 
-      # Kept only as a build artifact for troubleshooting; it is not published to Releases.
-      - name: Upload Debug APK Artifact
+      # Debug builds use the public shared key, so they are kept only as a run artifact and never published.
+      - name: Upload debug APK artifact
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: FoldDeskOS-v1.2-debug-apk
+          name: FoldDeskOS-${{ steps.version.outputs.name }}-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Decode Release Keystore (if configured in repository secrets)
-        id: decode_keystore
-        continue-on-error: true
+      # ---------- Release: only with the private key from repository secrets ----------
+
+      - name: Decode private release keystore (repository secrets)
+        id: keystore
         env:
           KEYSTORE_B64: ${{ secrets.FOLDDESK_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.FOLDDESK_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FOLDDESK_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.FOLDDESK_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/folddesk-release.jks"
-            echo "keystore_path=${RUNNER_TEMP}/folddesk-release.jks" >> "$GITHUB_OUTPUT"
+            echo "path=${RUNNER_TEMP}/folddesk-release.jks" >> "$GITHUB_OUTPUT"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=No release published::The private signing key isn't set up (FOLDDESK_KEYSTORE_BASE64, FOLDDESK_KEYSTORE_PASSWORD, FOLDDESK_KEY_ALIAS, FOLDDESK_KEY_PASSWORD). Only the debug APK artifact was built."
+            echo "### No release published: add the four FOLDDESK_* signing secrets, then re-run this workflow." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # The release APK is the one Suman installs, so a failing release build fails the run.
-      - name: Build Release APK
-        id: release_build
+      - name: Build release APK (private key)
+        if: steps.keystore.outputs.signed == 'true'
         env:
-          FOLDDESK_KEYSTORE_PATH: ${{ steps.decode_keystore.outputs.keystore_path }}
+          FOLDDESK_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           FOLDDESK_KEYSTORE_PASSWORD: ${{ secrets.FOLDDESK_KEYSTORE_PASSWORD }}
           FOLDDESK_KEY_ALIAS: ${{ secrets.FOLDDESK_KEY_ALIAS }}
           FOLDDESK_KEY_PASSWORD: ${{ secrets.FOLDDESK_KEY_PASSWORD }}
@@ -107,42 +138,63 @@ jobs:
         if: always()
         run: rm -f "${RUNNER_TEMP}/folddesk-release.jks"
 
-      - name: Check the release APK (not debuggable, correct version)
+      - name: Verify the release APK (signed with the private key, not debuggable, safe permissions)
+        id: verify
+        if: steps.keystore.outputs.signed == 'true'
         run: |
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
-          "$AAPT2" dump badging "$APK" > badging.txt
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs "$APK" > signing.txt
+          cat signing.txt
+          CERT=$(grep -m1 'certificate SHA-256 digest' signing.txt | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
+          SHARED=$(keytool -list -v -keystore app/folddesk-shared-debug.jks -storepass folddesk -alias folddesk | grep -m1 'SHA256:' | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "Release certificate SHA-256: $CERT"
+          if [ -z "$CERT" ]; then echo "Release APK is not signed"; exit 1; fi
+          if [ "$CERT" = "$SHARED" ]; then echo "Release APK is signed with the public shared key; refusing to publish"; exit 1; fi
+          "$BT/aapt2" dump badging "$APK" > badging.txt
           head -1 badging.txt
           if grep -q "application-debuggable" badging.txt; then echo "Release APK is debuggable"; exit 1; fi
           grep -q "launchable-activity: name='com.folddesk.os.MainActivity'" badging.txt
           # Play Protect blocks sideloaded installs (India and other regions) of apps declaring these; never ship them.
-          MANIFEST=$("$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml)
-          for p in BIND_NOTIFICATION_LISTENER_SERVICE BIND_ACCESSIBILITY_SERVICE RECEIVE_SMS READ_SMS; do
-            if echo "$MANIFEST" | grep -q "$p"; then echo "APK declares $p, which Play Protect blocks for sideloaded apps"; exit 1; fi
+          MANIFEST=$("$BT/aapt2" dump xmltree "$APK" --file AndroidManifest.xml)
+          for p in BIND_NOTIFICATION_LISTENER_SERVICE BIND_ACCESSIBILITY_SERVICE RECEIVE_SMS READ_SMS QUERY_ALL_PACKAGES MANAGE_EXTERNAL_STORAGE; do
+            if echo "$MANIFEST" | grep -q "$p"; then echo "APK declares $p, which FoldDesk must not ship"; exit 1; fi
           done
+          echo "cert=$CERT" >> "$GITHUB_OUTPUT"
 
-      - name: Publish one APK as a GitHub Release (pushes to main only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Publish one signed APK as a GitHub Release (main only)
+        if: steps.keystore.outputs.signed == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.name }}
+          CERT: ${{ steps.verify.outputs.cert }}
         run: |
-          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           TAG="v${VERSION}-build${GITHUB_RUN_NUMBER}"
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          cp "$APK" "FoldDeskOS-${VERSION}.apk"
-          ls -l "FoldDeskOS-${VERSION}.apk"
+          OUT="FoldDeskOS-${VERSION}.apk"
+          cp "$APK" "$OUT"
+          SHA=$(sha256sum "$OUT" | awk '{print $1}')
+          echo "$SHA  $OUT" > "$OUT.sha256"
+          ls -l "$OUT"; cat "$OUT.sha256"
           # The commit message becomes the release notes; FoldDesk's Update banner shows its first line.
           git log -1 --format=%B "$GITHUB_SHA" > release-notes.md
-          printf '\nBuilt automatically from %s. Optimised release APK; installs over earlier FoldDesk versions without losing data (allow installing from unknown sources).\n' "$GITHUB_SHA" >> release-notes.md
-          gh release create "$TAG" "FoldDeskOS-${VERSION}.apk" \
+          {
+            echo
+            echo "APK SHA-256: \`$SHA\`"
+            echo "Signing certificate SHA-256: \`$CERT\`"
+            echo
+            echo "Built automatically from ${GITHUB_SHA} after unit tests and lint passed. Signed with FoldDesk's private release key."
+          } >> release-notes.md
+          gh release create "$TAG" "$OUT" "$OUT.sha256" \
             --target "$GITHUB_SHA" --latest \
             --title "FoldDesk OS ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
             --notes-file release-notes.md
+          echo "### Published $TAG — SHA-256 \`$SHA\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Release APK Artifact
-        if: steps.release_build.outcome == 'success'
+      - name: Upload release APK artifact
+        if: steps.keystore.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: FoldDeskOS-v1.2-release-apk
+          name: FoldDeskOS-${{ steps.version.outputs.name }}-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
