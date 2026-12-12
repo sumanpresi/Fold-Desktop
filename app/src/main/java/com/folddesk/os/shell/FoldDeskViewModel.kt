@@ -435,6 +435,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
      * B02 Fix: Closing in tiled mode reflows remaining windows cleanly.
      */
     fun closeWindow(id: String) {
+        _altTab.value = null
         val (w, h) = _deskSizeDp.value
         val next = windowEngine.closeWindowWithLayout(
             windows = _windows.value,
@@ -500,6 +501,90 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             }
         }
     }
+
+    // ---------- Snap layouts, Snap Assist, Win+arrow keys, Alt+Tab ----------
+
+    private val _snapAssist = MutableStateFlow<com.folddesk.os.windowmanager.SnapAssistState?>(null)
+    /** Snap Assist offering windows for the empty zones of the layout just used (null when not showing). */
+    val snapAssist: StateFlow<com.folddesk.os.windowmanager.SnapAssistState?> = _snapAssist.asStateFlow()
+
+    private fun hingeRegions(w: Float, h: Float) = deskHinge()?.takeIf { it.isVertical && it.isSeparating }
+        ?.let { windowEngine.computeRegions(w, h, it) }?.takeIf { it.size == 2 } ?: emptyList()
+
+    /** Rectangle of [zone] in [layout] on the current desktop (used for the Snap Assist outlines too). */
+    fun snapZoneRect(layout: com.folddesk.os.windowmanager.SnapLayout, zone: Int): WindowRectDp {
+        val (w, h) = _deskSizeDp.value
+        return com.folddesk.os.windowmanager.SnapLayouts.zoneRect(layout, zone, w, h, hingeRegions(w, h))
+    }
+
+    /** Snap layouts: puts window [id] into [zone] of [layout], then offers the other windows for the rest. */
+    fun snapWindowToZone(id: String, layout: com.folddesk.os.windowmanager.SnapLayout, zone: Int) {
+        if (_windows.value.none { it.id == id }) return
+        val base = leaveTiledModeForManualEdit()
+        val next = com.folddesk.os.windowmanager.SnapLayouts.snap(base, id, snapZoneRect(layout, zone))
+        updateWindowsWithLifecycle(next, targetPage = 0)
+        persistCurrentWorkspace()
+        val remaining = layout.zones.indices.filter { it != zone }
+        val others = com.folddesk.os.windowmanager.SnapLayouts.assistCandidates(next, setOf(id))
+        _snapAssist.value = if (remaining.isNotEmpty() && others.isNotEmpty())
+            com.folddesk.os.windowmanager.SnapAssistState(layout, remaining, setOf(id)) else null
+    }
+
+    /** Snap Assist: the user picked [id] for the next empty zone. */
+    fun snapAssistPick(id: String) {
+        val st = _snapAssist.value ?: return
+        val zone = st.zones.firstOrNull() ?: run { _snapAssist.value = null; return }
+        val next = com.folddesk.os.windowmanager.SnapLayouts.snap(_windows.value, id, snapZoneRect(st.layout, zone))
+        updateWindowsWithLifecycle(next, targetPage = 0)
+        persistCurrentWorkspace()
+        val placed = st.placed + id
+        val left = st.zones.drop(1)
+        val others = com.folddesk.os.windowmanager.SnapLayouts.assistCandidates(next, placed)
+        _snapAssist.value = if (left.isNotEmpty() && others.isNotEmpty()) st.copy(zones = left, placed = placed) else null
+    }
+
+    fun dismissSnapAssist() { _snapAssist.value = null }
+
+    /** Win+Left / Win+Right / Win+Up / Win+Down on the active window, as on Windows. */
+    fun snapActiveWithKey(direction: Int) {
+        val id = activeWindowId() ?: return
+        val win = _windows.value.find { it.id == id } ?: return
+        _snapAssist.value = null
+        when (direction) {
+            0 -> snapWindowToZone(id, com.folddesk.os.windowmanager.SnapLayout.HALVES, 0)
+            1 -> snapWindowToZone(id, com.folddesk.os.windowmanager.SnapLayout.HALVES, 1)
+            2 -> if (!win.isMaximized) toggleMaximizeWindow(id)
+            else -> if (win.isMaximized) toggleMaximizeWindow(id) else minimizeWindow(id)
+        }
+    }
+
+    private val _altTab = MutableStateFlow<Pair<List<String>, Int>?>(null)
+    /** Alt+Tab switcher: window ids in most-recently-used order and the highlighted index (null when closed). */
+    val altTab: StateFlow<Pair<List<String>, Int>?> = _altTab.asStateFlow()
+
+    /** Alt+Tab (forward) / Alt+Shift+Tab (back): opens the switcher or moves the highlight. */
+    fun altTabStep(backwards: Boolean) {
+        val cur = _altTab.value
+        if (cur == null) {
+            val order = com.folddesk.os.windowmanager.SnapLayouts.altTabOrder(_windows.value).map { it.id }
+            if (order.isEmpty()) return
+            _altTab.value = order to (if (order.size == 1) 0 else if (backwards) order.lastIndex else 1)
+        } else {
+            val n = cur.first.size
+            _altTab.value = cur.first to ((cur.second + (if (backwards) -1 else 1) + n) % n)
+        }
+    }
+
+    fun altTabHighlight(index: Int) { _altTab.value?.let { _altTab.value = it.first to index.coerceIn(0, it.first.lastIndex) } }
+
+    /** Alt released (or a card tapped): switch to the highlighted window. */
+    fun altTabCommit() {
+        val cur = _altTab.value ?: return
+        _altTab.value = null
+        cur.first.getOrNull(cur.second)?.let { id -> if (_windows.value.any { it.id == id }) focusWindow(id) }
+    }
+
+    fun altTabCancel() { _altTab.value = null }
 
     fun cycleWindows() {
         val cycled = windowEngine.cycleActiveWindow(_windows.value, _activePage.value)

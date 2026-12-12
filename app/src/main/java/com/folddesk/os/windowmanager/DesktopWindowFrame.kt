@@ -2,6 +2,14 @@ package com.folddesk.os.windowmanager
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -52,6 +60,7 @@ import kotlin.math.roundToInt
  * Hidden/minimized/suspended windows are unmounted by WindowLifecycleManager (B06 & B07)
  * rather than translated offscreen with alpha=0.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DesktopWindowFrame(
     window: DesktopWindow,
@@ -66,8 +75,11 @@ fun DesktopWindowFrame(
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
     onClose: () -> Unit,
+    /** Snap layouts: long-press (or right-click) the maximize button to choose a layout and zone. */
+    onSnapToZone: ((SnapLayout, Int) -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
+    var showSnapLayouts by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val xPx = with(density) { window.rect.x.dp.toPx() }.roundToInt()
     val yPx = with(density) { window.rect.y.dp.toPx() }.roundToInt()
@@ -177,11 +189,29 @@ fun DesktopWindowFrame(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        IconButton(onClick = onToggleMaximize, modifier = Modifier.size(buttonSize)) {
-                            Icon(
-                                imageVector = if (window.isMaximized) Icons.Default.FilterNone else Icons.Default.CropSquare,
-                                contentDescription = if (window.isMaximized) "Restore ${window.title}" else "Maximize ${window.title}",
-                                modifier = Modifier.size(18.dp)
+                        Box {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(buttonSize)
+                                    .clip(RoundedCornerShape(50))
+                                    .combinedClickable(
+                                        onClick = onToggleMaximize,
+                                        onLongClick = if (onSnapToZone != null) ({ onFocus(); showSnapLayouts = true }) else null,
+                                        onLongClickLabel = "Snap layouts"
+                                    )
+                                    .semantics { contentDescription = if (window.isMaximized) "Restore ${window.title}" else "Maximize ${window.title}. Long-press for snap layouts" }
+                            ) {
+                                Icon(
+                                    imageVector = if (window.isMaximized) Icons.Default.FilterNone else Icons.Default.CropSquare,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            if (onSnapToZone != null) SnapLayoutsFlyout(
+                                expanded = showSnapLayouts,
+                                onDismiss = { showSnapLayouts = false },
+                                onPick = { layout, zone -> showSnapLayouts = false; onSnapToZone(layout, zone) }
                             )
                         }
                         IconButton(onClick = onClose, modifier = Modifier.size(buttonSize)) {
@@ -235,6 +265,51 @@ fun DesktopWindowFrame(
                             .size(10.dp)
                             .background(Color.White.copy(alpha = 0.8f), RoundedCornerShape(2.dp))
                     )
+                }
+            }
+        }
+    }
+}
+
+/** The Windows 11 snap layouts grid: each mini layout's zones are tap targets. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun SnapLayoutsFlyout(expanded: Boolean, onDismiss: () -> Unit, onPick: (SnapLayout, Int) -> Unit) {
+    androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        Text(
+            "Snap layouts",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+        )
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            maxItemsInEachRow = 3,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).width(300.dp)
+        ) {
+            SnapLayout.entries.forEach { layout ->
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    Modifier
+                        .size(width = 86.dp, height = 56.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
+                        .padding(3.dp)
+                        .semantics { contentDescription = layout.label }
+                ) {
+                    val bw = maxWidth
+                    val bh = maxHeight
+                    layout.zones.forEachIndexed { i, z ->
+                        Box(
+                            Modifier
+                                .offset(x = bw * z[0], y = bh * z[1])
+                                .size(width = bw * z[2], height = bh * z[3])
+                                .padding(1.5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+                                .combinedClickable(onClick = { onPick(layout, i) })
+                                .semantics { contentDescription = "${layout.label}, area ${i + 1}" }
+                        )
+                    }
                 }
             }
         }
