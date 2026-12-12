@@ -127,8 +127,8 @@ class AndroidIntegrationManager(private val context: Context) {
         val left = (dm.widthPixels - w) / 2
         val top = (dm.heightPixels - h) / 2
         return ActivityOptions.makeBasic().apply {
-            // Public API only. (Earlier versions also called the hidden setLaunchWindowingMode by reflection;
-            // Android blocks that for apps, so it never worked and has been removed.)
+            // Public API only. Earlier versions also asked for a hidden "windowing mode" by reflection; Android
+            // blocks that for apps, so it never worked and has been removed (see CHANGELOG 1.20.4).
             launchBounds = bounds ?: Rect(left, top, left + w, top + h)
         }
     }
