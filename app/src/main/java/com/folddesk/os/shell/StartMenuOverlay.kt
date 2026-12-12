@@ -388,7 +388,7 @@ Surface(
                 Column(Modifier.weight(1f)) {
                     if (win11) Text("Galaxy Z Fold user", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     Text(
-                        "FoldDesk ${com.folddesk.os.BuildConfig.VERSION_NAME.substringBefore('-')} • ${com.folddesk.os.BuildConfig.BUILD_LABEL}",
+                        "FoldDesk ${com.folddesk.os.support.AppVersion.short}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

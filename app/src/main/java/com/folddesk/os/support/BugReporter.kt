@@ -108,7 +108,7 @@ object BugReporter {
     // ---------------- Report text ----------------
 
     fun deviceInfo(): String = buildString {
-        appendLine("App: FoldDesk ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_LABEL}, versionCode ${BuildConfig.VERSION_CODE})")
+        appendLine("App: FoldDesk ${AppVersion.full}")
         appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         append("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
     }
@@ -169,7 +169,7 @@ object BugReporter {
             }
             list
         }
-        val subject = "FoldDesk bug report (${BuildConfig.VERSION_NAME}, ${BuildConfig.BUILD_LABEL})"
+        val subject = "FoldDesk bug report (${AppVersion.full})"
         val base = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uris[0])
         } else {

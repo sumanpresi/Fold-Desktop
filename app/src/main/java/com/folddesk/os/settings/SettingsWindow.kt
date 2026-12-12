@@ -85,7 +85,7 @@ fun SettingsWindow(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            "FoldDesk OS ${com.folddesk.os.BuildConfig.VERSION_NAME} (${com.folddesk.os.BuildConfig.BUILD_LABEL})",
+            "FoldDesk OS ${com.folddesk.os.support.AppVersion.full}",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

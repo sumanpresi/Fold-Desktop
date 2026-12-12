@@ -49,6 +49,11 @@ sealed interface UpdateState {
     data class Downloading(val release: ReleaseInfo, val progress: Float) : UpdateState
     data class ReadyToInstall(val release: ReleaseInfo, val file: File) : UpdateState
     data class Error(val message: String, val release: ReleaseInfo? = null) : UpdateState
+    /**
+     * The release is genuine (its SHA-256 matched) but signed with a different key than this install,
+     * so Android can't update in place. [file] is the verified APK, kept so it can be saved to Downloads.
+     */
+    data class KeyChanged(val release: ReleaseInfo, val file: java.io.File) : UpdateState
 }
 
 /**
@@ -164,6 +169,7 @@ object AppUpdater {
     fun downloadAndInstall(context: Context, release: ReleaseInfo) {
         val current = _state.value
         if (current is UpdateState.Downloading) return
+        if (current is UpdateState.KeyChanged && current.release.build == release.build && current.file.exists()) return
         if (current is UpdateState.ReadyToInstall && current.release.build == release.build && current.file.exists()) {
             install(context, current.release, current.file); return
         }
@@ -180,8 +186,12 @@ object AppUpdater {
                 _state.value = UpdateState.ReadyToInstall(release, file)
                 withContext(Dispatchers.Main) { install(appContext, release, file) }
             }.onFailure {
-                file.delete()
-                _state.value = UpdateState.Error("Download failed: ${friendly(it)}", release)
+                if (it is KeyChangedException && file.exists()) {
+                    _state.value = UpdateState.KeyChanged(release, file)
+                } else {
+                    file.delete()
+                    _state.value = UpdateState.Error("Download failed: ${friendly(it)}", release)
+                }
             }
         }
     }
@@ -303,6 +313,33 @@ object AppUpdater {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }
             .onFailure { _state.value = UpdateState.Error("Couldn't open the installer: ${friendly(it)}", release) }
+    }
+
+    /**
+     * Copies the verified APK into the phone's Download folder (no permission needed on Android 10+),
+     * so it survives uninstalling FoldDesk. Returns the file name, or throws.
+     */
+    fun saveApkToDownloads(context: Context, release: ReleaseInfo, file: File): String {
+        val name = "FoldDeskOS-${release.version}-build${release.build}.apk"
+        val resolver = context.contentResolver
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+            put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: error("couldn't create the file in Downloads")
+        try {
+            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+                ?: error("couldn't write to Downloads")
+            values.clear()
+            values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        } catch (t: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw t
+        }
+        return name
     }
 
     /** The release is signed with another key (FoldDesk moved to a private key in v1.20.1). */

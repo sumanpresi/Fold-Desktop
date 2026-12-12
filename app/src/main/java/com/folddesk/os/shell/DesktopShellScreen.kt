@@ -459,7 +459,7 @@ fun DesktopShellScreen(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = com.folddesk.os.BuildConfig.BUILD_LABEL,
+                        text = com.folddesk.os.support.AppVersion.short,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1406,6 +1406,14 @@ fun DesktopShellScreen(
                 onSetPopup = { viewModel.setAndroidAppsAsPopup(it) },
                 onSetHandler = { cat, handler -> viewModel.setDefaultHandler(cat, handler) },
                 onDismiss = { showDefaultApps = false }
+            )
+        }
+
+        val keyGuideOpen by com.folddesk.os.support.KeyChangeGuide.open.collectAsState()
+        if (keyGuideOpen) {
+            com.folddesk.os.support.KeyChangeDialog(
+                onSaveBackup = onExportBackup,
+                onDismiss = { com.folddesk.os.support.KeyChangeGuide.open.value = false }
             )
         }
 
