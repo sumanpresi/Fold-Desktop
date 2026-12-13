@@ -4,6 +4,7 @@
 - **Dragging a maximized window** restores it to its normal size under your finger or pointer, as on Windows. It used to jump back to where it was before it was maximized.
 - **Keyboard shortcuts work without first tapping a text field.** Android only sends keys to a focused element; FoldDesk now catches the shortcuts no element used.
 - **Escape** is left for the app in the window when there is nothing for the desktop to close (it was always taken). It now also closes Quick settings, Search and Widgets.
+- Fixed a crash when opening **Notes** while its notes were still loading from the database.
 - New Windows shortcuts: **Alt+F4** closes the active window, **Win+D** shows the desktop (again brings the windows back), **Win+E** File Explorer, **Win+I** Settings, **Win+A** Quick settings, **Win+N** notifications. Android or One UI may keep some Win-key combinations for itself.
 
 ## 1.20.9 — notification center at the bottom right, apps reopen at their last size
