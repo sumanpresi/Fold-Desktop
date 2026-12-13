@@ -7,6 +7,20 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+/** Which sides of a window a resize drag moves: one edge, or two for a corner. */
+data class ResizeEdges(val left: Boolean = false, val top: Boolean = false, val right: Boolean = false, val bottom: Boolean = false) {
+    companion object {
+        val LEFT = ResizeEdges(left = true)
+        val TOP = ResizeEdges(top = true)
+        val RIGHT = ResizeEdges(right = true)
+        val BOTTOM = ResizeEdges(bottom = true)
+        val TOP_LEFT = ResizeEdges(left = true, top = true)
+        val TOP_RIGHT = ResizeEdges(top = true, right = true)
+        val BOTTOM_LEFT = ResizeEdges(left = true, bottom = true)
+        val BOTTOM_RIGHT = ResizeEdges(right = true, bottom = true)
+    }
+}
+
 /**
  * Pure Kotlin region-based multi-window layout, pagination, and state engine.
  *
@@ -476,6 +490,49 @@ class WindowManagerEngine(
                 val newH = (w.rect.height + deltaHeightDp).coerceIn(eMinH, maxH)
                 w.copy(
                     rect = WindowRectDp(safeX, safeY, newW, newH),
+                    pageIndex = 0,
+                    isMaximized = false,
+                    restoreRect = null
+                )
+            }
+        }
+    }
+
+    /**
+     * Resizes a window from any edge or corner. The opposite edge stays where it is; the window never gets
+     * smaller than the minimum size and never leaves the desk. Like [resizeWindow], the result is a free-form
+     * window on page 0 that is no longer maximized.
+     */
+    fun resizeWindowEdges(
+        windows: List<DesktopWindow>,
+        id: String,
+        edges: ResizeEdges,
+        deltaXDp: Float,
+        deltaYDp: Float,
+        deskWidthDp: Float,
+        deskHeightDp: Float
+    ): List<DesktopWindow> {
+        val safeW = deskWidthDp.coerceAtLeast(1f)
+        val safeH = deskHeightDp.coerceAtLeast(1f)
+        val eMinW = effectiveMinW(safeW)
+        val eMinH = effectiveMinH(safeH)
+        val dx = if (deltaXDp.isFinite()) deltaXDp else 0f
+        val dy = if (deltaYDp.isFinite()) deltaYDp else 0f
+
+        return windows.map { w ->
+            if (w.id != id) w
+            else {
+                // Start from the window as it would be after clamping to the desk.
+                var left = w.rect.x.coerceIn(0f, max(0f, safeW - eMinW))
+                var top = w.rect.y.coerceIn(0f, max(0f, safeH - eMinH))
+                var right = (left + w.rect.width).coerceIn(left + eMinW, max(left + eMinW, safeW))
+                var bottom = (top + w.rect.height).coerceIn(top + eMinH, max(top + eMinH, safeH))
+                if (edges.right) right = (right + dx).coerceIn(left + eMinW, max(left + eMinW, safeW))
+                if (edges.left) left = (left + dx).coerceIn(0f, max(0f, right - eMinW))
+                if (edges.bottom) bottom = (bottom + dy).coerceIn(top + eMinH, max(top + eMinH, safeH))
+                if (edges.top) top = (top + dy).coerceIn(0f, max(0f, bottom - eMinH))
+                w.copy(
+                    rect = WindowRectDp(left, top, right - left, bottom - top),
                     pageIndex = 0,
                     isMaximized = false,
                     restoreRect = null

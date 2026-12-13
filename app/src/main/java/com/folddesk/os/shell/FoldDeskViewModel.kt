@@ -626,10 +626,11 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         persistCurrentWorkspace()
     }
 
-    fun resizeWindow(id: String, dwDp: Float, dhDp: Float) {
+    /** Resize from any edge or corner ([edges]); dx/dy are how far the pointer moved, in dp. */
+    fun resizeWindow(id: String, edges: com.folddesk.os.windowmanager.ResizeEdges, dxDp: Float, dyDp: Float) {
         val (w, h) = _deskSizeDp.value
         val base = leaveTiledModeForManualEdit()
-        val resized = windowEngine.resizeWindow(base, id, dwDp, dhDp, w, h)
+        val resized = windowEngine.resizeWindowEdges(base, id, edges, dxDp, dyDp, w, h)
         updateWindowsWithLifecycle(resized, targetPage = 0)
     }
 
