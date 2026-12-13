@@ -485,7 +485,7 @@ Surface(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .semantics { contentDescription = "Notifications ($notificationCount), battery $batteryPct percent, time $timeLabel" }
-                    .clickable(onClick = onToggleNotificationPanel)
+                    .clickable(onClickLabel = "Open or close notifications", role = androidx.compose.ui.semantics.Role.Button, onClick = onToggleNotificationPanel)
                     .padding(horizontal = 6.dp, vertical = if (isTouchMode) 8.dp else 4.dp)
             ) {
                 if (win11Look && onToggleQuickSettings != null) {
@@ -515,7 +515,8 @@ Surface(
                         Text(dateLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                     }
                 }
-                if (!win11Look || notificationCount > 0) BadgedBox(
+                // The bell is always there (as on Windows 11), with a badge only when there is something new.
+                BadgedBox(
                     badge = {
                         if (notificationCount > 0) {
                             Badge(containerColor = MaterialTheme.colorScheme.primary) {

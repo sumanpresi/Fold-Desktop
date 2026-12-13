@@ -57,10 +57,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class StatusNotification(
-    val id: Long = System.currentTimeMillis(),
+    // Unique even for two messages in the same millisecond (the list uses it as a key; duplicates would crash it).
+    val id: Long = StatusNotificationIds.next(),
     val message: String,
     val timestamp: String
 )
+
+internal object StatusNotificationIds {
+    private val counter = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+    fun next(): Long = counter.incrementAndGet()
+}
 
 class FoldDeskViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -1125,6 +1131,10 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
 
     fun clearNotifications() {
         _notifications.value = emptyList()
+    }
+
+    fun dismissNotification(id: Long) {
+        _notifications.update { list -> list.filterNot { it.id == id } }
     }
 
     // ---------- Delete desktops ----------
