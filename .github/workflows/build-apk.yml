@@ -14,6 +14,8 @@ name: Build, test & release FoldDesk OS
 on:
   push:
     branches: [ main, master ]
+    # Script- or docs-only changes don't build or publish a new app release.
+    paths-ignore: [ 'tools/termux/**', '**.md' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
