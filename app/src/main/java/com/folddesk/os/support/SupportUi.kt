@@ -64,7 +64,6 @@ fun BugReportDialog(draft: BugReportDraft, onDismiss: () -> Unit) {
     var includeScreenshot by remember { mutableStateOf(draft.screenshot != null) }
     var busy by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf(listOf<android.net.Uri>()) }
-    remember { BugReportChat.load(context) }
     val chatLink by BugReportChat.url.collectAsState()
     // Android's photo picker: no storage permission needed, and only the chosen photos are shared with FoldDesk.
     val pickPhotos = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -472,7 +471,6 @@ fun UpdatesSettingsSection(onReportBug: () -> Unit) {
 @Composable
 private fun BugReportChatSetting() {
     val context = LocalContext.current
-    remember { BugReportChat.load(context) }
     val saved by BugReportChat.url.collectAsState()
     var text by remember(saved) { mutableStateOf(saved.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
