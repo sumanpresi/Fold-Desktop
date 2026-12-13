@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.13 — File Explorer titles; pop-up windows explained
+- **File Explorer's title shows the folder it's in** (Documents, Imobile, Recycle Bin, a Google Drive folder…), as on Windows. It used to stay "This PC" whatever folder was open.
+- Android always keeps **pop-up apps** (Spotify, Calculator…) above full-screen apps, FoldDesk included; no app can change that. The first time you open a FoldDesk window while a pop-up is open, FoldDesk now explains this once and how to tuck the pop-up away (tap – on its title bar).
+
 ## 1.20.12 — Android app pop-ups stay on the desktop
 - Android apps opened from FoldDesk (Calculator, Spotify, YouTube…) now open **inside FoldDesk's desktop area**, centred between the top bar and the taskbar, instead of centred on the whole screen where they could cover the taskbar. Side by side / Grid / Cascade for pop-ups use the real desktop area too.
 - New in an app's taskbar menu (long-press or right-click its icon): **Fill desktop (keep taskbar)**, the biggest size that still keeps the taskbar visible, and **Default size**. "Open full screen" is now labelled "(leaves FoldDesk)".

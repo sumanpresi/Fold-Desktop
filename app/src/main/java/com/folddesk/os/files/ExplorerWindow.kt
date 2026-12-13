@@ -158,6 +158,34 @@ object ExplorerPolicy {
     const val RECYCLE = "folddesk:recycle"
     /** Storage details: what uses the phone's space, biggest folders and files. */
     const val STORAGE = "folddesk:storage"
+
+    /**
+     * File Explorer's window title for where it is, as on Windows ("Documents", "Reports", "Recycle Bin").
+     * Before, the title stayed "This PC" whatever folder was open. Null when the window hasn't navigated yet.
+     */
+    fun windowTitle(rootUri: String?, segments: List<String>): String? {
+        val root = rootUri ?: return null
+        val cloud = DrivePlaces.emailOf(root) != null || OneDrivePlaces.accountOf(root) != null
+        // Cloud folders are stored as "id|name"; phone folders by name.
+        segments.lastOrNull { it.isNotBlank() }?.let { return if (cloud) DrivePlaces.nameOf(it) else it }
+        if (DrivePlaces.emailOf(root) != null) return "Google Drive"
+        if (OneDrivePlaces.accountOf(root) != null) return "OneDrive"
+        return when (root) {
+            THIS_PC -> "This PC"
+            PHONE -> "Phone storage"
+            RECYCLE -> "Recycle Bin"
+            STORAGE -> "Storage"
+            else -> when {
+                root.startsWith("folddesk:downloads") -> "Downloads"
+                root.startsWith("folddesk:") -> null
+                else -> {
+                    // A folder the person allowed: "content://…/tree/primary%3ADocuments" → "Documents".
+                    val id = runCatching { java.net.URLDecoder.decode(root.substringAfterLast("/tree/", ""), "UTF-8") }.getOrDefault("")
+                    id.substringAfter(':', "").trimEnd('/').substringAfterLast('/').ifBlank { null }
+                }
+            }
+        }
+    }
     const val PRIMARY_ROOT_DOC_ID = "primary:"
     const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 

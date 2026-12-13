@@ -327,6 +327,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         if (appType == InternalAppType.CALCULATOR) {
             phoneCalculatorPackage()?.let { launchApp(AppRef.Android(it), popup = true); return }
         }
+        explainPopupsStayOnTopOnce()
         val (w, h) = _deskSizeDp.value
         // Opening a window never resizes or moves the windows already open, as on Windows. If this desktop was
         // tiled (Side by side / Grid), it becomes free-form: the tiled windows keep their size and place, and the
@@ -942,6 +943,21 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             pushNotification("Asked Android to $what for ${integrationManager.appLabel(pkg)}. If its window didn't change, " +
                 "close it with the ✕ on its own title bar and open it again from the taskbar.")
         } else { forgetPopupApp(pkg); pushNotification(r.message) }
+    }
+
+    /**
+     * Android always draws pop-up view windows (Spotify, Calculator…) above full-screen apps, FoldDesk included,
+     * and apps can't change that. The first time a FoldDesk window opens while FoldDesk has opened pop-ups, say
+     * so once, with what to do, so it doesn't look like a FoldDesk bug.
+     */
+    private fun explainPopupsStayOnTopOnce() {
+        if (_popupApps.value.isEmpty()) return
+        val prefs = getApplication<Application>().getSharedPreferences("tips", android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("popups_on_top", false)) return
+        prefs.edit().putBoolean("popups_on_top", true).apply()
+        pushNotification("Android keeps pop-up apps (like Spotify or Calculator) above FoldDesk's own windows, and apps " +
+            "can't change that. To see a FoldDesk window behind one, tap – on the pop-up's title bar: it shrinks to a " +
+            "small icon you can tap to bring it back.")
     }
 
     fun focusPopupApp(pkg: String) {
