@@ -66,6 +66,12 @@ abstract class NotificationCenterChecks(private val screenName: String) {
         startClean()
         val root = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot
         val b = tray().fetchSemanticsNode().boundsInRoot
+        val c = b.center
+        val over = compose.onAllNodes(androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.contains(c) }
+            .map { n -> (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.joinToString()
+                ?: n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString() ?: "?") + "@" + n.boundsInRoot }
+        assertTrue("clickables at the tray's centre: $over", over.size == 1)
         tray().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
         val n = panelCount().fetchSemanticsNodes().size
         assertTrue("semantic click: panels=$n tray=$b root=$root", n == 1)
