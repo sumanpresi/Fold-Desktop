@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.20.7 — resize windows from every edge and corner
+- **Every FoldDesk window** (File Explorer, Settings, Notes, the browser…) now resizes from all four edges and all four corners, as on Windows. Drag just outside or right on a window's edge; the opposite side stays put. The bottom-right grip still works.
+- The resize areas are a little wider for a finger than for a mouse. Beside the title bar they stay outside the window, so the minimize, maximize and close buttons are never covered.
+- Windows still can't be made smaller than the minimum size or dragged past the screen edge. Maximized windows don't resize until restored.
+
 ## 1.20.6 — taskbar icons minimize and restore, bug reports to one Claude chat
 - **Tap a taskbar icon of an open app** (File Explorer, Settings, Notes…): it no longer opens another window. If that app is in front, its windows minimize; tap again and the last one comes back. If it's behind another window or minimized, it comes to the front. Win+1…9 works the same way.
 - **New window:** long-press (or right-click) the icon and choose **New window** when you really want a second one.

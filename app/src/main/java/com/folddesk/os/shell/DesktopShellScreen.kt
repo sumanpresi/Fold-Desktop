@@ -825,7 +825,7 @@ fun DesktopShellScreen(
                             onFocus = { viewModel.focusWindow(win.id) },
                             onMove = { dx, dy -> viewModel.moveWindow(win.id, dx, dy) },
                             onMoveEnd = { viewModel.finishMoveWindow(win.id) },
-                            onResize = { dw, dh -> viewModel.resizeWindow(win.id, dw, dh) },
+                            onResize = { edges, dx, dy -> viewModel.resizeWindow(win.id, edges, dx, dy) },
                             onResizeEnd = { viewModel.finishResizeWindow(win.id) },
                             onMinimize = { viewModel.minimizeWindow(win.id) },
                             onToggleMaximize = { viewModel.toggleMaximizeWindow(win.id) },

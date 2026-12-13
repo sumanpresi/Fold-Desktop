@@ -70,7 +70,8 @@ fun DesktopWindowFrame(
     onFocus: () -> Unit,
     onMove: (Float, Float) -> Unit,
     onMoveEnd: () -> Unit,
-    onResize: (Float, Float) -> Unit,
+    /** Resize drag: which edges move, and how far the pointer moved (dp). */
+    onResize: (ResizeEdges, Float, Float) -> Unit,
     onResizeEnd: () -> Unit,
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
@@ -97,178 +98,271 @@ fun DesktopWindowFrame(
 
     val win11 = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
     val corner = if (win11) 8.dp else 12.dp
-    Surface(
+    // Resize from every edge and corner, as on Windows: an invisible band just outside the window (so the
+    // window's own content keeps its taps) plus a few dp inside it (so an edge at the screen border can still
+    // be grabbed). Bigger for a finger than for a mouse.
+    val bandOut = if (isTouchMode) 12.dp else 6.dp
+    val bandIn = if (isTouchMode) 6.dp else 3.dp
+    val bandOutPx = with(density) { bandOut.toPx() }.roundToInt()
+    Box(
         modifier = Modifier
-            .offset { IntOffset(xPx, yPx) }
-            .width(window.rect.width.dp)
-            .height(window.rect.height.dp)
+            .offset { IntOffset(xPx - bandOutPx, yPx - bandOutPx) }
+            .width(window.rect.width.dp + bandOut * 2)
+            .height(window.rect.height.dp + bandOut * 2)
             .zIndex(window.zIndex.toFloat())
-            .shadow(if (isActive) 12.dp else 4.dp, RoundedCornerShape(corner))
-            .semantics {
-                contentDescription = "${window.title} window, ${if (isActive) "active" else "visible"}"
-            }
-            .pointerInput(window.id) {
-                // Observe presses in the Initial pass (before children) without consuming them. With the old
-                // detectTapGestures(onPress) the press was missed whenever a child (text field, list, WebView)
-                // consumed it first, so tapping into a background window didn't bring it to the front.
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    onFocus()
-                }
-            },
-        shape = RoundedCornerShape(corner),
-        color = MaterialTheme.colorScheme.surface,
-        // Windows 11: thin neutral border, no thick accent outline.
-        border = BorderStroke(
-            if (isActive && !win11) 2.dp else 1.dp,
-            if (win11) MaterialTheme.colorScheme.outline else borderColor
-        )
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Draggable & Double-Tap-to-Maximize Title Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(titleBarHeight)
-                        .background(
-                            when {
-                                win11 && isActive -> MaterialTheme.colorScheme.surfaceVariant
-                                win11 -> MaterialTheme.colorScheme.background
-                                isActive -> MaterialTheme.colorScheme.primaryContainer
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                            }
-                        )
-                        .pointerInput(window.id) {
-                            detectTapGestures(
-                                onDoubleTap = { onToggleMaximize() },
-                                onTap = { onFocus() }
-                            )
-                        }
-                        .pointerInput(window.id) {
-                            detectDragGestures(
-                                onDragStart = { onFocus() },
-                                onDragEnd = { onMoveEnd() },
-                                onDragCancel = { onMoveEnd() },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    val dxDp = with(density) { dragAmount.x.toDp().value }
-                                    val dyDp = with(density) { dragAmount.y.toDp().value }
-                                    onMove(dxDp, dyDp)
+        Surface(
+            modifier = Modifier
+                .padding(bandOut)
+                .fillMaxSize()
+                .shadow(if (isActive) 12.dp else 4.dp, RoundedCornerShape(corner))
+                .semantics {
+                    contentDescription = "${window.title} window, ${if (isActive) "active" else "visible"}"
+                }
+                .pointerInput(window.id) {
+                    // Observe presses in the Initial pass (before children) without consuming them. With the old
+                    // detectTapGestures(onPress) the press was missed whenever a child (text field, list, WebView)
+                    // consumed it first, so tapping into a background window didn't bring it to the front.
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        onFocus()
+                    }
+                },
+            shape = RoundedCornerShape(corner),
+            color = MaterialTheme.colorScheme.surface,
+            // Windows 11: thin neutral border, no thick accent outline.
+            border = BorderStroke(
+                if (isActive && !win11) 2.dp else 1.dp,
+                if (win11) MaterialTheme.colorScheme.outline else borderColor
+            )
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Draggable & Double-Tap-to-Maximize Title Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(titleBarHeight)
+                            .background(
+                                when {
+                                    win11 && isActive -> MaterialTheme.colorScheme.surfaceVariant
+                                    win11 -> MaterialTheme.colorScheme.background
+                                    isActive -> MaterialTheme.colorScheme.primaryContainer
+                                    else -> MaterialTheme.colorScheme.surfaceVariant
                                 }
                             )
-                        }
-                        .padding(start = 12.dp, end = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    if (icon != null) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(
-                        text = if (window.appType == InternalAppType.FILE_MANAGER && window.title == "File Manager") "File Explorer" else window.title,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onMinimize, modifier = Modifier.size(buttonSize)) {
+                            .pointerInput(window.id) {
+                                detectTapGestures(
+                                    onDoubleTap = { onToggleMaximize() },
+                                    onTap = { onFocus() }
+                                )
+                            }
+                            .pointerInput(window.id) {
+                                detectDragGestures(
+                                    onDragStart = { onFocus() },
+                                    onDragEnd = { onMoveEnd() },
+                                    onDragCancel = { onMoveEnd() },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val dxDp = with(density) { dragAmount.x.toDp().value }
+                                        val dyDp = with(density) { dragAmount.y.toDp().value }
+                                        onMove(dxDp, dyDp)
+                                    }
+                                )
+                            }
+                            .padding(start = 12.dp, end = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        if (icon != null) {
                             Icon(
-                                imageVector = Icons.Default.Minimize,
-                                contentDescription = "Minimize ${window.title}",
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
+                            Spacer(Modifier.width(8.dp))
                         }
-                        Box {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(buttonSize)
-                                    .clip(RoundedCornerShape(50))
-                                    .combinedClickable(
-                                        onClick = onToggleMaximize,
-                                        onLongClick = if (onSnapToZone != null) ({ onFocus(); showSnapLayouts = true }) else null,
-                                        onLongClickLabel = "Snap layouts"
-                                    )
-                                    .semantics { contentDescription = if (window.isMaximized) "Restore ${window.title}" else "Maximize ${window.title}. Long-press for snap layouts" }
-                            ) {
+                        Text(
+                            text = if (window.appType == InternalAppType.FILE_MANAGER && window.title == "File Manager") "File Explorer" else window.title,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onMinimize, modifier = Modifier.size(buttonSize)) {
                                 Icon(
-                                    imageVector = if (window.isMaximized) Icons.Default.FilterNone else Icons.Default.CropSquare,
-                                    contentDescription = null,
+                                    imageVector = Icons.Default.Minimize,
+                                    contentDescription = "Minimize ${window.title}",
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
-                            if (onSnapToZone != null) SnapLayoutsFlyout(
-                                expanded = showSnapLayouts,
-                                onDismiss = { showSnapLayouts = false },
-                                onPick = { layout, zone -> showSnapLayouts = false; onSnapToZone(layout, zone) }
-                            )
+                            Box {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(buttonSize)
+                                        .clip(RoundedCornerShape(50))
+                                        .combinedClickable(
+                                            onClick = onToggleMaximize,
+                                            onLongClick = if (onSnapToZone != null) ({ onFocus(); showSnapLayouts = true }) else null,
+                                            onLongClickLabel = "Snap layouts"
+                                        )
+                                        .semantics { contentDescription = if (window.isMaximized) "Restore ${window.title}" else "Maximize ${window.title}. Long-press for snap layouts" }
+                                ) {
+                                    Icon(
+                                        imageVector = if (window.isMaximized) Icons.Default.FilterNone else Icons.Default.CropSquare,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                if (onSnapToZone != null) SnapLayoutsFlyout(
+                                    expanded = showSnapLayouts,
+                                    onDismiss = { showSnapLayouts = false },
+                                    onPick = { layout, zone -> showSnapLayouts = false; onSnapToZone(layout, zone) }
+                                )
+                            }
+                            IconButton(onClick = onClose, modifier = Modifier.size(buttonSize)) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Close ${window.title}",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
-                        IconButton(onClick = onClose, modifier = Modifier.size(buttonSize)) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close ${window.title}",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .background(MaterialTheme.colorScheme.surface)
+                    ) {
+                        content()
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .background(MaterialTheme.colorScheme.surface)
-                ) {
-                    content()
-                }
-            }
-
-            // Enlarged Touch-Friendly Bottom-Right Resize Area
-            if (!window.isMaximized) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(resizeGripSize)
-                        .semantics { contentDescription = "Resize ${window.title}" }
-                        .background(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                            shape = RoundedCornerShape(topStart = corner)
-                        )
-                        .pointerInput(window.id) {
-                            detectDragGestures(
-                                onDragStart = { onFocus() },
-                                onDragEnd = { onResizeEnd() },
-                                onDragCancel = { onResizeEnd() },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    val dwDp = with(density) { dragAmount.x.toDp().value }
-                                    val dhDp = with(density) { dragAmount.y.toDp().value }
-                                    onResize(dwDp, dhDp)
-                                }
-                            )
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
+                // Enlarged Touch-Friendly Bottom-Right Resize Area
+                if (!window.isMaximized) {
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
-                            .background(Color.White.copy(alpha = 0.8f), RoundedCornerShape(2.dp))
-                    )
+                            .align(Alignment.BottomEnd)
+                            .size(resizeGripSize)
+                            .semantics { contentDescription = "Resize ${window.title}" }
+                            .background(
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                shape = RoundedCornerShape(topStart = corner)
+                            )
+                            .pointerInput(window.id) {
+                                detectDragGestures(
+                                    onDragStart = { onFocus() },
+                                    onDragEnd = { onResizeEnd() },
+                                    onDragCancel = { onResizeEnd() },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val dwDp = with(density) { dragAmount.x.toDp().value }
+                                        val dhDp = with(density) { dragAmount.y.toDp().value }
+                                        onResize(ResizeEdges.BOTTOM_RIGHT, dwDp, dhDp)
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .background(Color.White.copy(alpha = 0.8f), RoundedCornerShape(2.dp))
+                        )
+                    }
                 }
             }
         }
+        if (!window.isMaximized) {
+            WindowResizeBands(
+                windowId = window.id,
+                widthDp = window.rect.width,
+                heightDp = window.rect.height,
+                bandOut = bandOut,
+                bandIn = bandIn,
+                titleBarHeight = titleBarHeight,
+                bottomCorner = resizeGripSize,
+                onStart = onFocus,
+                onResize = onResize,
+                onEnd = onResizeEnd
+            )
+        }
     }
+}
+
+/**
+ * The invisible resize areas around a window, inside its outer box (window size + [bandOut] on every side).
+ * Edges are laid out first and corners last, so a corner wins where they overlap. Beside the title bar the
+ * side bands stay outside the window, so they never cover the minimize / maximize / close buttons.
+ */
+@Composable
+private fun WindowResizeBands(
+    windowId: String,
+    widthDp: Float,
+    heightDp: Float,
+    bandOut: androidx.compose.ui.unit.Dp,
+    bandIn: androidx.compose.ui.unit.Dp,
+    titleBarHeight: androidx.compose.ui.unit.Dp,
+    bottomCorner: androidx.compose.ui.unit.Dp,
+    onStart: () -> Unit,
+    onResize: (ResizeEdges, Float, Float) -> Unit,
+    onEnd: () -> Unit
+) {
+    val density = LocalDensity.current
+    val w = widthDp.dp
+    val h = heightDp.dp
+    val topIn = 2.dp
+    val sideInHeight = (h - titleBarHeight).coerceAtLeast(0.dp)
+    val cornerIn = (bottomCorner - bandOut).coerceAtLeast(bandIn)
+    // Latest callbacks, so a drag that is already running never calls a stale lambda.
+    val start by androidx.compose.runtime.rememberUpdatedState(onStart)
+    val resize by androidx.compose.runtime.rememberUpdatedState(onResize)
+    val end by androidx.compose.runtime.rememberUpdatedState(onEnd)
+
+    @Composable
+    fun Band(edges: ResizeEdges, x: androidx.compose.ui.unit.Dp, y: androidx.compose.ui.unit.Dp,
+             bw: androidx.compose.ui.unit.Dp, bh: androidx.compose.ui.unit.Dp, label: String) {
+        if (bw <= 0.dp || bh <= 0.dp) return
+        Box(
+            Modifier
+                .offset(x, y)
+                .size(bw, bh)
+                .semantics { contentDescription = label }
+                .pointerInput(windowId, edges) {
+                    detectDragGestures(
+                        onDragStart = { start() },
+                        onDragEnd = { end() },
+                        onDragCancel = { end() },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            resize(edges, with(density) { amount.x.toDp().value }, with(density) { amount.y.toDp().value })
+                        }
+                    )
+                }
+        )
+    }
+
+    val o = bandOut
+    // Edges: outside band along the whole side, plus a strip inside (below the title bar for the sides).
+    Band(ResizeEdges.TOP, 0.dp, 0.dp, w + o * 2, o + topIn, "Resize from top edge")
+    Band(ResizeEdges.LEFT, 0.dp, 0.dp, o, h + o * 2, "Resize from left edge")
+    Band(ResizeEdges.LEFT, o, o + titleBarHeight, bandIn, sideInHeight, "Resize from left edge")
+    Band(ResizeEdges.RIGHT, o + w, 0.dp, o, h + o * 2, "Resize from right edge")
+    Band(ResizeEdges.RIGHT, o + w - bandIn, o + titleBarHeight, bandIn, sideInHeight, "Resize from right edge")
+    Band(ResizeEdges.BOTTOM, 0.dp, o + h - bandIn, w + o * 2, o + bandIn, "Resize from bottom edge")
+    // Corners.
+    Band(ResizeEdges.TOP_LEFT, 0.dp, 0.dp, o + topIn, o + topIn, "Resize from top-left corner")
+    Band(ResizeEdges.TOP_RIGHT, o + w - topIn, 0.dp, o + topIn, o + topIn, "Resize from top-right corner")
+    Band(ResizeEdges.BOTTOM_LEFT, 0.dp, o + h - cornerIn, o + cornerIn, o + cornerIn, "Resize from bottom-left corner")
+    Band(ResizeEdges.BOTTOM_RIGHT, o + w - cornerIn, o + h - cornerIn, o + cornerIn, o + cornerIn, "Resize from bottom-right corner")
 }
 
 /** The Windows 11 snap layouts grid: each mini layout's zones are tap targets. */
