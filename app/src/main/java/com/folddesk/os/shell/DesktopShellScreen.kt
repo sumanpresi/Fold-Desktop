@@ -14,6 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -841,6 +843,23 @@ fun DesktopShellScreen(
                         onDismiss = { viewModel.dismissSnapAssist() },
                         modifier = Modifier.zIndex(OVERLAY_Z + 4f)
                     )
+                }
+                // Minimize animation: a window that was on screen and is now minimized is unmounted at once (its
+                // content is released), so a light "ghost" of its frame shrinks toward the taskbar in its place.
+                val motionOn = remember { com.folddesk.os.windowmanager.WindowMotion.enabled(context) }
+                var lastMounted by remember { mutableStateOf<List<com.folddesk.os.windowmanager.DesktopWindow>>(emptyList()) }
+                val minimizing = remember { androidx.compose.runtime.mutableStateMapOf<String, com.folddesk.os.windowmanager.DesktopWindow>() }
+                LaunchedEffect(mountedWindows) {
+                    val nowIds = mountedWindows.map { it.id }.toSet()
+                    if (motionOn) lastMounted.filter { old ->
+                        old.id !in nowIds && windows.any { it.id == old.id && it.isMinimized }
+                    }.forEach { minimizing[it.id] = it }
+                    lastMounted = mountedWindows
+                }
+                minimizing.values.toList().forEach { ghost ->
+                    key("minimize-" + ghost.id) {
+                        MinimizeGhost(ghost, onDone = { minimizing.remove(ghost.id) })
+                    }
                 }
                 // B06 & B07 Fix: Mount ONLY ACTIVE & VISIBLE windows with stable key(win.id)!
                 val activeId = viewModel.activeWindowId()
@@ -1760,4 +1779,38 @@ private fun WeatherCityDialog(current: String, onSave: (String) -> Unit, onDismi
         },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+/** Light stand-in for a window being minimized: its frame and title shrink toward the taskbar and fade (WindowMotion). */
+@Composable
+private fun MinimizeGhost(window: com.folddesk.os.windowmanager.DesktopWindow, onDone: () -> Unit) {
+    val p = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        p.animateTo(1f, androidx.compose.animation.core.tween(com.folddesk.os.windowmanager.WindowMotion.MINIMIZE_MS,
+            easing = androidx.compose.animation.core.FastOutLinearInEasing))
+        onDone()
+    }
+    val density = LocalDensity.current
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier
+            .offset { IntOffset(with(density) { window.rect.x.dp.roundToPx() }, with(density) { window.rect.y.dp.roundToPx() }) }
+            .size(window.rect.width.dp, window.rect.height.dp)
+            .zIndex(window.zIndex.toFloat())
+            .graphicsLayer {
+                val v = p.value
+                alpha = com.folddesk.os.windowmanager.WindowMotion.minimizeAlpha(v)
+                scaleX = com.folddesk.os.windowmanager.WindowMotion.minimizeScale(v); scaleY = scaleX
+                translationY = com.folddesk.os.windowmanager.WindowMotion.minimizeShiftDp(v).dp.toPx()
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+            }
+            .clearAndSetSemantics { }
+    ) {
+        Text(
+            window.title, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        )
+    }
 }

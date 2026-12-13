@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.11 — subtle window animations
+- Opening or restoring a window (from the taskbar, Start or a shortcut) rises it a little from the taskbar while it fades in; minimizing shrinks it toward the taskbar and fades it out, like Windows 11. About 0.17 s, so nothing feels slower.
+- Off when Android's animations are off (Settings › Accessibility › Remove animations).
+
 ## 1.20.10 — desktop reliability (Phase 1)
 - **Dragging a maximized window** restores it to its normal size under your finger or pointer, as on Windows. It used to jump back to where it was before it was maximized.
 - **Keyboard shortcuts work without first tapping a text field.** Android only sends keys to a focused element; FoldDesk now catches the shortcuts no element used.

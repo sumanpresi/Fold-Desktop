@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.roundToInt
 
 /**
@@ -106,12 +107,31 @@ fun DesktopWindowFrame(
     val bandOut = if (isTouchMode) 12.dp else 6.dp
     val bandIn = if (isTouchMode) 6.dp else 3.dp
     val bandOutPx = with(density) { bandOut.toPx() }.roundToInt()
+    // Opening / restoring: rise a little from the taskbar and fade in (see WindowMotion). Minimized windows are
+    // unmounted, so restoring one plays this again.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val motionOn = remember { WindowMotion.enabled(context) }
+    val appear = remember(window.id) { androidx.compose.animation.core.Animatable(if (motionOn) 0f else 1f) }
+    androidx.compose.runtime.LaunchedEffect(window.id) {
+        if (appear.value < 1f) appear.animateTo(
+            1f, androidx.compose.animation.core.tween(WindowMotion.OPEN_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+        )
+    }
     Box(
         modifier = Modifier
             .offset { IntOffset(xPx - bandOutPx, yPx - bandOutPx) }
             .width(window.rect.width.dp + bandOut * 2)
             .height(window.rect.height.dp + bandOut * 2)
             .zIndex(window.zIndex.toFloat())
+            .graphicsLayer {
+                val p = appear.value
+                if (p < 1f) {
+                    alpha = WindowMotion.openAlpha(p)
+                    scaleX = WindowMotion.openScale(p); scaleY = scaleX
+                    translationY = WindowMotion.openShiftDp(p).dp.toPx()
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                }
+            }
     ) {
         Surface(
             modifier = Modifier
