@@ -165,6 +165,7 @@ fun DesktopTaskbar(
     onNextDesktop: () -> Unit = {},
     installedApps: List<InstalledAppInfo> = emptyList(),
     onLaunchPinned: (AppRef) -> Unit = {},
+    onNewWindow: (AppRef) -> Unit = onLaunchPinned,
     onUnpin: (AppRef) -> Unit = {},
     onMovePinned: (AppRef, Int) -> Unit = { _, _ -> },
     driveLabels: List<String> = emptyList(),
@@ -183,7 +184,8 @@ fun DesktopTaskbar(
     // Windows 11 look (Suman's screenshot): weather on the left, Start + "Search" pill, colourful icons,
     // Wi-Fi / volume / battery and a two-line clock on the right.
     val win11Look = com.folddesk.os.ui.theme.isWin11Style(com.folddesk.os.ui.theme.LocalShellStyle.current)
-    val runningKeys = runningApps.map { it.key }.toSet()
+    // Built-in apps with an open window count as running too (accent bar under the icon, "New window" in its menu).
+    val runningKeys = runningApps.map { it.key }.toSet() + windows.map { AppRef.Tool(it.appType).key }
     val unpinnedRunning = runningApps.filter { r -> pinnedApps.none { it.key == r.key } }
     val compact = formFactor == ScreenFormFactor.COVER_COMPACT || availableWidthDp < 540f
     val barHeight = if (isTouchMode) 56.dp else 54.dp
@@ -371,6 +373,7 @@ Surface(
                             canMoveRight = isPinned && index < pinnedApps.size - 1,
                             onLaunch = { onLaunchPinned(ref) },
                             onLaunchFullScreen = { onLaunchFullScreen(ref) },
+                            onNewWindow = { onNewWindow(ref) },
                             onUnpin = { if (isPinned) onUnpin(ref) else onForgetRunning(ref) },
                             onMove = { delta -> onMovePinned(ref, delta) },
                             running = ref.key in runningKeys,
@@ -545,7 +548,7 @@ internal fun taskbarLabelOf(ref: AppRef, installedApps: List<InstalledAppInfo>):
 
 /**
  * A pinned (or open) app on the taskbar, designed for both finger and mouse:
- * - tap / click opens it as a pop-up (or brings it forward if it's already open)
+ * - tap / click opens it; if it's already open it comes forward, and if it's already in front it minimizes
  * - press shows a ripple and a quick shrink, so the tap is felt immediately
  * - mouse hover highlights it and shows the app name above it
  * - long-press (finger) or right-click (mouse) opens the menu: Open, Open full screen, Move, Pin/Unpin
@@ -565,6 +568,7 @@ private fun PinnedTaskbarIcon(
     pinned: Boolean = true,
     onPin: () -> Unit = {},
     onLaunchFullScreen: () -> Unit = onLaunch,
+    onNewWindow: () -> Unit = onLaunch,
     shortcutNumber: Int? = null
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -660,6 +664,9 @@ private fun PinnedTaskbarIcon(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
             DropdownMenuItem(text = { Text(if (running) "Show" else "Open in pop-up") }, onClick = { menu = false; onLaunch() })
+            if (ref is AppRef.Tool && running) {
+                DropdownMenuItem(text = { Text("New window") }, onClick = { menu = false; onNewWindow() })
+            }
             if (ref is AppRef.Android) {
                 DropdownMenuItem(text = { Text("Open full screen") }, onClick = { menu = false; onLaunchFullScreen() })
             }

@@ -809,6 +809,30 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             .firstOrNull { runCatching { pm.getLaunchIntentForPackage(it) != null }.getOrDefault(false) }
     }
 
+    /**
+     * Taskbar tap (and Win+number), Windows 11 style. A built-in app that already has windows is not opened again:
+     * - if one of its windows is the active one, all its visible windows on this desktop page are minimized;
+     * - otherwise its most recent window comes forward (restored if it was minimized).
+     * Only when it has no window yet does it open one. "New window" in the icon's menu always opens another.
+     */
+    fun taskbarActivate(ref: AppRef) {
+        val tool = ref as? AppRef.Tool ?: return launchApp(ref, popup = true)
+        val all = _windows.value
+        val mine = all.filter { it.appType == tool.type }
+        if (mine.isEmpty()) return launchApp(ref, popup = true)
+        val page = _activePage.value
+        val active = all.find { it.id == activeWindowId() }
+        if (active != null && active.appType == tool.type && !active.isMinimized && active.pageIndex == page) {
+            mine.filter { !it.isMinimized && it.pageIndex == page }.forEach { minimizeWindow(it.id) }
+            return
+        }
+        val target = mine.filter { it.pageIndex == page && !it.isMinimized }.maxByOrNull { it.zIndex }
+            ?: mine.filter { it.pageIndex == page }.maxByOrNull { it.zIndex }
+            ?: mine.maxByOrNull { it.zIndex }
+            ?: return
+        focusWindow(target.id)
+    }
+
     fun launchApp(ref: AppRef, popup: Boolean = preferences.value.androidAppsAsPopup) {
         when (ref) {
             is AppRef.Tool -> if (ref.type == InternalAppType.FILE_MANAGER) openFolderApp() else openWindow(ref.type)

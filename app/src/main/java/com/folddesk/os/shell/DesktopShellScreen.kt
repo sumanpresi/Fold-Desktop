@@ -400,7 +400,7 @@ fun DesktopShellScreen(
                         keyEvent.isMetaPressed && keyEvent.key in pinnedNumberKeys -> {
                             val idx = pinnedNumberKeys.indexOf(keyEvent.key)
                             val pins = viewModel.taskbarPins(preferences)
-                            pins.getOrNull(idx)?.let { viewModel.launchApp(it, popup = true) }
+                            pins.getOrNull(idx)?.let { viewModel.taskbarActivate(it) }
                             true
                         }
                         keyEvent.isMetaPressed && keyEvent.key == Key.Tab -> {
@@ -1298,7 +1298,8 @@ fun DesktopShellScreen(
                     onPin = { viewModel.pinToTaskbar(it) },
                     onForgetRunning = { (it as? AppRef.Android)?.let { a -> viewModel.forgetPopupApp(a.packageName) } },
                     installedApps = installedApps,
-                    onLaunchPinned = { viewModel.launchApp(it, popup = true) },
+                    onLaunchPinned = { viewModel.taskbarActivate(it) },
+                    onNewWindow = { viewModel.launchApp(it, popup = true) },
                     onLaunchFullScreen = { viewModel.launchApp(it, popup = false) },
                     onUnpin = { viewModel.unpinFromTaskbar(it) },
                     onMovePinned = { ref, d -> viewModel.movePinned(ref, d) },
@@ -1446,7 +1447,12 @@ fun DesktopShellScreen(
                 onSend = {
                     com.folddesk.os.support.BugReporter.clearCrash(context)
                     pendingCrash = null
-                    supportScope.launch { com.folddesk.os.support.BugReporter.share(context, crash, null) }
+                    supportScope.launch {
+                        val r = runCatching { com.folddesk.os.support.BugReportChat.send(context, crash, null) }.getOrNull()
+                        if (r?.route == com.folddesk.os.support.BugReportChat.Route.CHAT) {
+                            android.widget.Toast.makeText(context, com.folddesk.os.support.BugReportChat.afterSendMessage(0, 0), android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
                 },
                 onDismiss = {
                     com.folddesk.os.support.BugReporter.clearCrash(context)

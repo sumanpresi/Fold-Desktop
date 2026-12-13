@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.6 — taskbar icons minimize and restore, bug reports to one Claude chat
+- **Tap a taskbar icon of an open app** (File Explorer, Settings, Notes…): it no longer opens another window. If that app is in front, its windows minimize; tap again and the last one comes back. If it's behind another window or minimized, it comes to the front. Win+1…9 works the same way.
+- **New window:** long-press (or right-click) the icon and choose **New window** when you really want a second one.
+- Built-in apps with an open window now show the accent bar under their taskbar icon.
+- **Bug report chat (Settings › Updates & bug reports):** paste the link of your Claude chat once. Report a bug then shows **Send to my chat**: it copies the report, saves the screenshot and photos to Pictures › FoldDesk bug reports, and opens that chat, so you just paste and attach. Crash reports go there too. **Share…** is still in the dialog, and if the chat can't be opened FoldDesk falls back to the Share menu. Pictures FoldDesk saved there are removed after 7 days. Leave the link empty to keep the old Share menu.
+
 ## 1.20.5 — photos in bug reports, a Downloads page, clearer Recycle Bin
 - **Report bug → Add photos:** attach up to 5 screenshots or photos from the gallery through Android's photo picker (no storage permission needed). They are shared together with the report.
 - **Downloads opens:** Android 11+ doesn't let any app open the whole Download folder, so tapping Downloads used to leave you on This PC. It now opens a Downloads page: folders you added inside Download, the photos, videos and music in Download (with the media permission), **Open a file…** (Android's picker, opened at Download, for PDFs, documents, APKs and more), **Add a folder inside Download…** and **Show all in Android**.
