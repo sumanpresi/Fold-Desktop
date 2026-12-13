@@ -27,13 +27,14 @@ class MainActivity : ComponentActivity() {
     private val foldableManager = FoldableScreenManager()
 
     /**
-     * Desktop shortcuts when nothing on screen has keyboard focus (see ShellKeyRouter). Views, text fields and
-     * the shell's own handler get every key first; only keys nobody used reach the shell this way.
+     * Desktop shortcuts when nothing on screen has keyboard focus (see ShellKeyRouter). Android calls these only
+     * for keys that no view, text field or the shell's own handler used, so apps still get their keys first.
      */
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (super.dispatchKeyEvent(event)) return true
-        return com.folddesk.os.shell.ShellKeyRouter.handle(event)
-    }
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean =
+        com.folddesk.os.shell.ShellKeyRouter.handle(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean =
+        com.folddesk.os.shell.ShellKeyRouter.handle(event) || super.onKeyUp(keyCode, event)
 
     private var pendingExportContent: String = ""
 
