@@ -210,7 +210,11 @@ fun DesktopWindowFrame(
                             Spacer(Modifier.width(8.dp))
                         }
                         Text(
-                            text = if (window.appType == InternalAppType.FILE_MANAGER && window.title == "File Manager") "File Explorer" else window.title,
+                            text = if (window.appType == InternalAppType.FILE_MANAGER) {
+                                // The folder it shows, as on Windows (it used to stay "This PC").
+                                com.folddesk.os.files.ExplorerPolicy.windowTitle(window.payload.leftRootUri, window.payload.leftPanePath)
+                                    ?: if (window.title == "File Manager") "File Explorer" else window.title
+                            } else window.title,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer
                             else MaterialTheme.colorScheme.onSurfaceVariant,
