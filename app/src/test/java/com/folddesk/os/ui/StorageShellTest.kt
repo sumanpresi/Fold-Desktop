@@ -1,5 +1,6 @@
 package com.folddesk.os.ui
 
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -46,7 +47,7 @@ class StorageShellTest {
         compose.runOnUiThread { vm().openRecycleBin() }
         settle()
         compose.onNodeWithText("FoldDesk Recycle Bin (0)").assertExists()
-        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("FoldDesk Recycle Bin (0)")))
+        compose.onNodeWithTag(com.folddesk.os.files.RECYCLE_BIN_LIST_TAG)
             .performScrollToNode(hasText("Samsung My Files and Gallery Trash"))
         compose.onNodeWithText("Samsung My Files and Gallery Trash").assertExists()
     }
