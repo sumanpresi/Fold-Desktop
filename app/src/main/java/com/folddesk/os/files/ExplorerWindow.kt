@@ -156,6 +156,8 @@ object ExplorerPolicy {
     const val THIS_PC = "folddesk:thispc"
     const val PHONE = "folddesk:phone"
     const val RECYCLE = "folddesk:recycle"
+    /** Storage details: what uses the phone's space, biggest folders and files. */
+    const val STORAGE = "folddesk:storage"
     const val PRIMARY_ROOT_DOC_ID = "primary:"
     const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
@@ -303,6 +305,7 @@ fun ExplorerWindow(
     val isThisPc = place.rootUri == ExplorerPolicy.THIS_PC
     val isPhone = place.rootUri == ExplorerPolicy.PHONE
     val isRecycle = place.rootUri == ExplorerPolicy.RECYCLE
+    val isStorage = place.rootUri == ExplorerPolicy.STORAGE
     val isDownloads = place.rootUri == DownloadsPolicy.PLACE
     val driveEmail = DrivePlaces.emailOf(place.rootUri)
     val oneDriveAccount = OneDrivePlaces.accountOf(place.rootUri)
@@ -653,6 +656,11 @@ fun ExplorerWindow(
                             CrumbSep()
                             Crumb(DrivePlaces.nameOf(seg)) { go(place.copy(segments = place.segments.take(i + 1))) }
                         }
+                    } else if (isStorage) {
+                        CrumbSep()
+                        Crumb("Phone storage") { go(ExplorerPlace(ExplorerPolicy.PHONE, emptyList())) }
+                        CrumbSep()
+                        Crumb("Storage") {}
                     } else if (isPhone || isRecycle || isDownloads) {
                         CrumbSep()
                         Crumb(if (isPhone) "Phone storage" else if (isDownloads) "Downloads" else "Recycle bin") {}
@@ -854,8 +862,16 @@ fun ExplorerWindow(
                             },
                             refreshKey = storageLocations
                         )
+                    } else if (isStorage) {
+                        StorageView(
+                            allowedTrees = phoneFolderUris,
+                            onOpenFile = onOpenFile,
+                            onStatusMessage = onStatusMessage,
+                            onAddFolders = { go(ExplorerPlace(ExplorerPolicy.PHONE, emptyList())) }
+                        )
                     } else if (isPhone) {
                         PhoneStorageView(
+                            onStorageDetails = { go(ExplorerPlace(ExplorerPolicy.STORAGE, emptyList())) },
                             tiles = pcTiles,
                             phoneDrive = phoneDrive,
                             locations = phoneFolderUris,
@@ -1151,7 +1167,7 @@ fun ExplorerWindow(
                 } else {
                     Text(
                         modifier = Modifier.weight(1f),
-                        text = if (driveEmail != null) "Google Drive" else if (oneDriveAccount != null) "OneDrive" else if (isThisPc) "This PC" else if (isPhone) "Phone storage" else if (isRecycle) "Recycle bin" else if (isDownloads) "Downloads" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
+                        text = if (driveEmail != null) "Google Drive" else if (oneDriveAccount != null) "OneDrive" else if (isThisPc) "This PC" else if (isPhone) "Phone storage" else if (isRecycle) "Recycle bin" else if (isDownloads) "Downloads" else if (isStorage) "Storage" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
                             (if (selected.isNotEmpty()) "    ${selected.size} selected" else "") +
                             (clipboard?.let { "    ${it.first.size} on clipboard (${if (it.second) "cut" else "copy"})" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
@@ -1918,6 +1934,7 @@ private fun LocationNavItem(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PhoneStorageView(
+    onStorageDetails: () -> Unit,
     tiles: Boolean,
     phoneDrive: DriveCapacity?,
     locations: List<String>,
@@ -1935,9 +1952,10 @@ private fun PhoneStorageView(
             title = "Phone storage (C:)",
             freeBytes = phoneDrive?.freeBytes ?: 0L,
             totalBytes = phoneDrive?.totalBytes ?: 0L,
-            onClick = {},
+            onClick = onStorageDetails,
             width = 340.dp
         )
+        TextButton(onClick = onStorageDetails) { Text("Storage details: what's using space, largest files…") }
         Spacer(Modifier.height(12.dp))
         Win11SectionHeader("Folders on this phone")
         // Known folders not allowed yet still show, so one tap asks Android for them.

@@ -11,6 +11,13 @@
 - Then **Open**, **Open with…** (files) or **Open in new window** (folders), **Paste into folder** (folders, when something is cut or copied), **Copy as path**, **Select all**, **Properties**. With several files selected, it acts on all of them.
 - Google Drive / OneDrive: **Rename, Share link, Delete**, then Open, Open in browser, offline copies, **Copy link**, Select all, Properties.
 
+**Storage details** (This PC › Phone storage › tap the drive, or "Storage details")
+- A coloured bar and list show what uses the phone's space: **Apps, Images, Videos, Audio, Documents & other, System & other**, and free space.
+- **Largest files** (10 MB and up) with filters, newest location and size: tap to open; tick photos, videos or audio and **Move to Trash** (Android confirms; restorable for 30 days from the Recycle bin).
+- **Biggest folders** (e.g. DCIM/Camera, WhatsApp media, Screenshots) and **Apps** by size (tap one for App info to clear its cache or uninstall).
+- **Suggestions**: large videos, big downloads and installers, WhatsApp media, screenshots, app cache, plus what to allow for a complete picture (media access, Usage access, Download/Documents folders).
+- **Ask Claude about it**: sends a text summary (folder and file names with sizes, never file contents) to your Claude chat for clean-up advice.
+
 **Windows keep their size**
 - Opening a window or app no longer resizes the File Explorer (or any window). A tiled desktop (Side by side / Grid) becomes free-form when you open another window, so nothing already open moves; choose a layout again to re-tile.
 - When the keyboard or split screen makes the desktop smaller, windows shrink to fit and get their size back when the room returns.
