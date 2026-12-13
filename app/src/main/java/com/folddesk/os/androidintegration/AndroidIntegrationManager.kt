@@ -121,17 +121,30 @@ class AndroidIntegrationManager(private val context: Context) {
      * One UI honours them when pop-up view / multi-window is allowed for the target app.
      */
     private fun popupOptions(bounds: Rect? = null): ActivityOptions {
-        val dm = context.resources.displayMetrics
-        val w = (dm.widthPixels * 0.6f).toInt()
-        val h = (dm.heightPixels * 0.7f).toInt()
-        val left = (dm.widthPixels - w) / 2
-        val top = (dm.heightPixels - h) / 2
         return ActivityOptions.makeBasic().apply {
             // Public API only. Earlier versions also asked for a hidden "windowing mode" by reflection; Android
             // blocks that for apps, so it never worked and has been removed (see CHANGELOG 1.20.4).
-            launchBounds = bounds ?: Rect(left, top, left + w, top + h)
+            launchBounds = bounds ?: defaultPopupBounds()
         }
     }
+
+    /**
+     * FoldDesk's desktop area on screen (px), measured by the shell: below the status bar and above the
+     * taskbar. Pop-ups are placed inside it, so they don't open over the taskbar.
+     */
+    @Volatile var deskArea: PxBox? = null
+
+    private fun area(): PxBox {
+        deskArea?.takeIf { it.width > 0 && it.height > 0 }?.let { return it }
+        val dm = context.resources.displayMetrics
+        return PopupBounds.fallbackArea(dm.widthPixels, dm.heightPixels, dm.density)
+    }
+
+    private fun PxBox.toRect() = Rect(left, top, right, bottom)
+
+    fun defaultPopupBounds(): Rect = PopupBounds.default(area()).toRect()
+
+    fun fillDesktopBounds(): Rect = PopupBounds.fill(area(), (6 * context.resources.displayMetrics.density).toInt()).toRect()
 
     /** Starts any activity (for example an Android settings screen) as a pop-up window over the desktop. */
     fun startInPopup(intent: Intent): Boolean = runCatching {
@@ -159,28 +172,29 @@ class AndroidIntegrationManager(private val context: Context) {
     /** Screen rectangles for tiling pop-ups: two halves, a 2 x 2 grid, or a cascade, below the top bar and above the taskbar. */
     fun tileBounds(count: Int, mode: String): List<Rect> {
         val dm = context.resources.displayMetrics
-        val top = (52 * dm.density).toInt()
-        val bottom = dm.heightPixels - (60 * dm.density).toInt()
-        val w = dm.widthPixels
+        val a = area()
+        val top = a.top
+        val bottom = a.bottom
+        val w = a.width
         val h = bottom - top
         val gap = (6 * dm.density).toInt()
         return when (mode) {
             "side" -> List(count.coerceAtMost(2)) { i ->
                 val cw = w / 2
-                Rect(i * cw + gap, top + gap, (i + 1) * cw - gap, bottom - gap)
+                Rect(a.left + i * cw + gap, top + gap, a.left + (i + 1) * cw - gap, bottom - gap)
             }
             "grid" -> List(count.coerceAtMost(4)) { i ->
                 val cw = w / 2
                 val ch = h / 2
                 val c = i % 2
                 val r = i / 2
-                Rect(c * cw + gap, top + r * ch + gap, (c + 1) * cw - gap, top + (r + 1) * ch - gap)
+                Rect(a.left + c * cw + gap, top + r * ch + gap, a.left + (c + 1) * cw - gap, top + (r + 1) * ch - gap)
             }
             else -> List(count.coerceAtMost(6)) { i ->
                 val step = (36 * dm.density).toInt()
                 val cw = (w * 0.6f).toInt()
                 val ch = (h * 0.7f).toInt()
-                Rect(gap + i * step, top + gap + i * step, gap + i * step + cw, top + gap + i * step + ch)
+                Rect(a.left + gap + i * step, top + gap + i * step, a.left + gap + i * step + cw, top + gap + i * step + ch)
             }
         }
     }

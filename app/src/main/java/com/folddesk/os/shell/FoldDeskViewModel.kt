@@ -920,6 +920,30 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
 
     fun forgetPopupApp(pkg: String) = _popupApps.update { it - pkg }
 
+    /** The shell reports where its desktop area is on screen (px), so pop-ups open inside it, not over the taskbar. */
+    fun setDeskScreenArea(left: Int, top: Int, right: Int, bottom: Int) {
+        if (right > left && bottom > top) integrationManager.deskArea = com.folddesk.os.androidintegration.PxBox(left, top, right, bottom)
+    }
+
+    /**
+     * "Fill desktop": asks Android to show the app's pop-up over the whole desktop area, keeping the taskbar visible
+     * (unlike One UI's own full-screen button, which takes the app out of FoldDesk).
+     */
+    fun showAndroidAppFillingDesktop(pkg: String) = showAndroidAppAt(pkg, integrationManager.fillDesktopBounds(), "fill the desktop")
+
+    /** "Default size": asks Android for FoldDesk's normal pop-up size again, centred on the desktop. */
+    fun showAndroidAppDefaultSize(pkg: String) = showAndroidAppAt(pkg, integrationManager.defaultPopupBounds(), "use the default size")
+
+    private fun showAndroidAppAt(pkg: String, bounds: android.graphics.Rect, what: String) {
+        val r = integrationManager.showAppInPopup(pkg, bounds)
+        if (r.launched) {
+            trackPopupApp(pkg)
+            // Android applies a size reliably only when it creates the window; an open pop-up may stay as it is.
+            pushNotification("Asked Android to $what for ${integrationManager.appLabel(pkg)}. If its window didn't change, " +
+                "close it with the ✕ on its own title bar and open it again from the taskbar.")
+        } else { forgetPopupApp(pkg); pushNotification(r.message) }
+    }
+
     fun focusPopupApp(pkg: String) {
         val r = integrationManager.showAppInPopup(pkg)
         if (r.launched) trackPopupApp(pkg) else { forgetPopupApp(pkg); pushNotification(r.message) }
