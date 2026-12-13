@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.20.8 — Google Drive and OneDrive header on one line
+- In File Explorer, the account bar of Google Drive / OneDrive is now a single slim line: your e-mail with the free space under it, a compact search box, New folder and Refresh. The tall search field on its own line is gone, so the file list gets that space back. In a narrow window the free space is shortened ("4482.5 GB free") and New folder becomes an icon.
+
 ## 1.20.7 — resize windows from every edge and corner
 - **Every FoldDesk window** (File Explorer, Settings, Notes, the browser…) now resizes from all four edges and all four corners, as on Windows. Drag just outside or right on a window's edge; the opposite side stays put. The bottom-right grip still works.
 - The resize areas are a little wider for a finger than for a mouse. Beside the title bar they stay outside the window, so the minimize, maximize and close buttons are never covered.

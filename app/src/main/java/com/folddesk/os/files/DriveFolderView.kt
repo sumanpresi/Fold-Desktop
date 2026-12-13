@@ -1,5 +1,11 @@
 package com.folddesk.os.files
 
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -225,49 +231,78 @@ fun DriveFolderView(
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Account bar: email, storage used, New folder, Search, Refresh. In a narrow window (side by side with
-        // another window) the search box moves to its own line, so the e-mail and file list never get squeezed out.
+        // Account bar on ONE line: e-mail with storage under it, then a compact search box, New folder, Refresh.
+        // The search box is a slim pill (not a tall Material text field), so the file list keeps the space.
         androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
         ) {
             val narrow = maxWidth < 620.dp
-            val accountInfo: @Composable (Modifier) -> Unit = { m ->
-                Column(m) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
                     Text(email, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     quota?.let { q ->
-                        if (q.limitBytes > 0) {
-                            LinearProgressIndicator(progress = { (q.usedBytes.toFloat() / q.limitBytes).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(0.6f).padding(vertical = 3.dp))
-                            Text("${gb(q.limitBytes - q.usedBytes)} free of ${gb(q.limitBytes)}", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                        } else Text("${gb(q.usedBytes)} used", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (q.limitBytes > 0) {
+                                LinearProgressIndicator(
+                                    progress = { (q.usedBytes.toFloat() / q.limitBytes).coerceIn(0f, 1f) },
+                                    modifier = Modifier.width(if (narrow) 28.dp else 56.dp).height(3.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(
+                                when {
+                                    q.limitBytes <= 0 -> "${gb(q.usedBytes)} used"
+                                    narrow -> "${gb(q.limitBytes - q.usedBytes)} free"
+                                    else -> "${gb(q.limitBytes - q.usedBytes)} free of ${gb(q.limitBytes)}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
-            }
-            val searchBox: @Composable (Modifier) -> Unit = { m ->
-                OutlinedTextField(
-                    value = search, onValueChange = { search = it }, singleLine = true,
-                    placeholder = { Text("Search ${client.serviceName}", style = MaterialTheme.typography.bodySmall, maxLines = 1) },
-                    leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(16.dp)) },
-                    textStyle = MaterialTheme.typography.bodySmall,
-                    modifier = m.height(48.dp)
-                )
-            }
-            val actions: @Composable () -> Unit = {
-                if (!offlineMode) TextButton(onClick = { newFolderName = "New folder"; newFolder = true }) {
-                    Icon(Icons.Default.CreateNewFolder, "New folder", Modifier.size(18.dp))
-                    if (!narrow) { Spacer(Modifier.width(4.dp)); Text("New folder") }
+                Spacer(Modifier.width(8.dp))
+                val pill = RoundedCornerShape(6.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = (if (narrow) Modifier.weight(1f) else Modifier.width(240.dp))
+                        .height(34.dp)
+                        .clip(pill)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), pill)
+                        .padding(horizontal = 8.dp)
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (search.isEmpty()) Text("Search ${client.serviceName}", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search ${client.serviceName}" }
+                        )
+                    }
                 }
-                TextButton(onClick = { reload++ }) { Icon(Icons.Default.Refresh, "Refresh", Modifier.size(18.dp)) }
-            }
-            if (narrow) Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                accountInfo(Modifier.fillMaxWidth())
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) { searchBox(Modifier.weight(1f)); actions() }
-            } else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                accountInfo(Modifier.weight(1f))
-                searchBox(Modifier.width(220.dp))
-                actions()
+                if (!offlineMode) {
+                    if (narrow) IconButton(onClick = { newFolderName = "New folder"; newFolder = true }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Default.CreateNewFolder, "New folder", Modifier.size(18.dp))
+                    } else TextButton(onClick = { newFolderName = "New folder"; newFolder = true }) {
+                        Icon(Icons.Default.CreateNewFolder, "New folder", Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp)); Text("New folder")
+                    }
+                }
+                IconButton(onClick = { reload++ }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Default.Refresh, "Refresh", Modifier.size(18.dp))
+                }
             }
         }
         busy?.let { Text(it, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 10.dp, top = 4.dp)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
