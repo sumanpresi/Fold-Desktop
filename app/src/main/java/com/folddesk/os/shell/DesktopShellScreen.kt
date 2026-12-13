@@ -13,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -1202,60 +1203,37 @@ fun DesktopShellScreen(
                     }
                 }
 
-                // Notification & Status Panel
+                // Notification center: anchored to the PHYSICAL bottom-right of the desktop area, which already ends
+                // above the taskbar and inside the system bars, display cutout and keyboard (also in right-to-left
+                // languages, as requested). A transparent layer behind it closes it on an outside tap; the taskbar
+                // stays usable, so the bell closes it too. Back and Escape close it as well.
                 if (showNotifications) {
-                    val panelWidth = (deskW - 20f).coerceIn(260f, 380f).dp
-                    Surface(
-                        tonalElevation = 12.dp,
-                        shape = RoundedCornerShape(14.dp),
+                    androidx.activity.compose.BackHandler { showNotifications = false }
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .zIndex(OVERLAY_Z + 1.5f)
+                            .testTag(NOTIFICATION_SCRIM_TAG)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = "Close notifications"
+                            ) { showNotifications = false }
+                    )
+                    val phoneListener = remember { com.folddesk.os.system.PhoneNotificationListener.isAvailable(context) }
+                    NotificationCenterPanel(
+                        messages = notifications,
+                        widthDp = NotificationPanelLayout.widthDp(deskW),
+                        maxHeightDp = NotificationPanelLayout.maxHeightDp(deskH),
+                        onDismiss = { viewModel.dismissNotification(it) },
+                        onClearAll = { viewModel.clearNotifications() },
+                        onClose = { showNotifications = false },
+                        phoneSection = if (phoneListener) ({ com.folddesk.os.system.PhoneNotificationsSection() }) else null,
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp)
-                            .width(panelWidth)
-                            .heightIn(max = 620.dp)
+                            .align(androidx.compose.ui.AbsoluteAlignment.BottomRight)
+                            .padding(NotificationPanelLayout.MARGIN.dp)
                             .zIndex(OVERLAY_Z + 2f)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Notifications", fontWeight = FontWeight.Bold)
-                                Text(
-                                    java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(java.util.Date()),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                            if (remember { com.folddesk.os.system.PhoneNotificationListener.isAvailable(context) }) {
-                                com.folddesk.os.system.PhoneNotificationsSection()
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("FoldDesk messages", style = MaterialTheme.typography.labelLarge)
-                                if (notifications.isNotEmpty()) TextButton(onClick = { viewModel.clearNotifications() }) { Text("Clear") }
-                            }
-                            if (notifications.isEmpty()) {
-                                Text("No recent messages.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else {
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 180.dp)) {
-                                    items(notifications, key = { it.id }) { item ->
-                                        Column {
-                                            Text(item.message, style = MaterialTheme.typography.bodySmall)
-                                            Text(item.timestamp, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        HorizontalDivider()
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    )
                 }
 
                 // Quick settings (Wi-Fi, volume, brightness...), opened from the tray icons

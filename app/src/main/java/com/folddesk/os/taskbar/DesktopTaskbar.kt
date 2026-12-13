@@ -1,5 +1,6 @@
 package com.folddesk.os.taskbar
 
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Thunderstorm
@@ -269,6 +270,14 @@ Surface(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
         ) {
+            // Left part: everything except the system tray. It is weighted, so Compose measures the tray first and
+            // the tray (quick settings, clock, bell) always keeps its full width at the right edge. Before, on a
+            // ~700 dp wide screen (unfolded, portrait) the left part used all the width and pushed the tray off.
+            Row(
+                modifier = Modifier.weight(1f).clipToBounds(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
+            ) {
             if (win11Look) {
                 WeatherChip(weather = weather, compact = compact, onClick = onWeatherClick)
             }
@@ -456,6 +465,8 @@ Surface(
                 }
             }
 
+            }
+
             // Windows 11: Wi-Fi / volume / battery open Quick settings (like the PC), the clock opens notifications
             if (win11Look && onToggleQuickSettings != null) {
                 Row(
@@ -485,7 +496,7 @@ Surface(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .semantics { contentDescription = "Notifications ($notificationCount), battery $batteryPct percent, time $timeLabel" }
-                    .clickable(onClick = onToggleNotificationPanel)
+                    .clickable(onClickLabel = "Open or close notifications", role = androidx.compose.ui.semantics.Role.Button, onClick = onToggleNotificationPanel)
                     .padding(horizontal = 6.dp, vertical = if (isTouchMode) 8.dp else 4.dp)
             ) {
                 if (win11Look && onToggleQuickSettings != null) {
@@ -515,7 +526,8 @@ Surface(
                         Text(dateLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                     }
                 }
-                if (!win11Look || notificationCount > 0) BadgedBox(
+                // The bell is always there (as on Windows 11), with a badge only when there is something new.
+                BadgedBox(
                     badge = {
                         if (notificationCount > 0) {
                             Badge(containerColor = MaterialTheme.colorScheme.primary) {

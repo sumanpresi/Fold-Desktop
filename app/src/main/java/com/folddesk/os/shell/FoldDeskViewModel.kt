@@ -57,10 +57,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class StatusNotification(
-    val id: Long = System.currentTimeMillis(),
+    // Unique even for two messages in the same millisecond (the list uses it as a key; duplicates would crash it).
+    val id: Long = StatusNotificationIds.next(),
     val message: String,
     val timestamp: String
 )
+
+internal object StatusNotificationIds {
+    private val counter = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+    fun next(): Long = counter.incrementAndGet()
+}
 
 class FoldDeskViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -112,6 +118,16 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     private val _activePage = MutableStateFlow(0)
     /** Window sizes from before the desktop shrank (keyboard, split screen), restored when room returns. */
     private val deskFit = com.folddesk.os.windowmanager.DeskFitMemory()
+    /** Last size and place of each app's window, saved on this phone only. */
+    private val sizeMemory = com.folddesk.os.windowmanager.WindowSizeMemory().also { mem ->
+        runCatching { mem.decode(getApplication<Application>().getSharedPreferences("window_sizes", android.content.Context.MODE_PRIVATE).getString("sizes", null)) }
+    }
+    private fun saveSizeMemory() {
+        runCatching {
+            getApplication<Application>().getSharedPreferences("window_sizes", android.content.Context.MODE_PRIVATE)
+                .edit().putString("sizes", sizeMemory.encode()).apply()
+        }
+    }
     val activePage: StateFlow<Int> = _activePage.asStateFlow()
 
     private val _totalPages = MutableStateFlow(1)
@@ -317,7 +333,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         // new one opens on top. Choosing a layout again tiles everything once more.
         val wasTiled = _layoutMode.value != WindowLayoutMode.FREEFORM
         val base = leaveTiledModeForManualEdit()
-        val arranged = windowEngine.createWindow(
+        val createdList = windowEngine.createWindow(
             existing = base,
             appType = appType,
             deskWidthDp = w,
@@ -326,6 +342,11 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             payload = payload,
             activePage = if (wasTiled) 0 else _activePage.value
         )
+        // Reopen at the size and place this app had when it was last closed.
+        val arranged = createdList.lastOrNull()?.let { created ->
+            val key = com.folddesk.os.windowmanager.WindowSizeMemory.keyFor(appType, payload.customAppName ?: customTitle)
+            createdList.dropLast(1) + sizeMemory.applyTo(created, key, base, w, h, windowEngine::clampToBounds)
+        } ?: createdList
         val newPage = arranged.lastOrNull()?.pageIndex ?: 0
         updateWindowsWithLifecycle(arranged, targetPage = newPage)
         _recentApps.update { list -> (listOf(appType) + list.filterNot { it == appType }).take(6) }
@@ -446,6 +467,14 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
      */
     fun closeWindow(id: String) {
         _altTab.value = null
+        // Remember this app's window size and place, so it reopens the same way (free-form desktops only:
+        // a tile's size comes from the layout, not from the person).
+        _windows.value.find { it.id == id }?.let { win ->
+            if (_layoutMode.value == WindowLayoutMode.FREEFORM) {
+                sizeMemory.remember(com.folddesk.os.windowmanager.WindowSizeMemory.keyFor(win.appType, win.payload.customAppName ?: win.title), win)
+                saveSizeMemory()
+            }
+        }
         val (w, h) = _deskSizeDp.value
         val next = windowEngine.closeWindowWithLayout(
             windows = _windows.value,
@@ -1125,6 +1154,10 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
 
     fun clearNotifications() {
         _notifications.value = emptyList()
+    }
+
+    fun dismissNotification(id: Long) {
+        _notifications.update { list -> list.filterNot { it.id == id } }
     }
 
     // ---------- Delete desktops ----------

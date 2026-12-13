@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.20.9 — notification center at the bottom right, apps reopen at their last size
+- Tapping the bell (or the clock) opens FoldDesk's notification center **above the bottom-right corner of the taskbar**, like Windows. It stays on screen on the cover screen, the unfolded screen, in portrait and landscape and in resized windows; long lists scroll. It stays at the physical bottom right in right-to-left languages too.
+- Close it with the bell, the ✕, **Back**, **Escape**, or a tap outside it.
+- Each FoldDesk message has its own **✕**, plus **Clear all**; the badge always shows how many are left. The bell is always visible.
+- **Phone notifications** (WhatsApp, SMS…) stay in Android's own panel, and the notification center says where to find it (swipe down from the top). FoldDesk doesn't read other apps' notifications: Google Play Protect blocks installing a file-installed app that can, so this build keeps them private to Android.
+- Fixed: two FoldDesk messages arriving in the same millisecond could crash the list.
+
+- Fixed: on the unfolded screen in portrait, the taskbar was wider than the screen and pushed the clock and bell off the right edge. The tray now always keeps its place; the pinned apps get the space that's left.
+
+**Apps reopen at their last size**
+- Close a window and open the same app again: it comes back at the size and place it had (maximized if it was maximized), as on Windows. Each app and web app is remembered separately, on this phone only. A second window of the same app opens slightly offset so both are visible; a size from the big screen is fitted to the cover screen.
+
 ## 1.20.8 — select many files, Windows 11 right-click menu, windows keep their size
 **Selecting files (phone folders, Google Drive, OneDrive)**
 - **Mouse:** click selects one; **Ctrl+click** adds or removes; **Shift+click** selects a range. Hovering a file shows a **check box**: click it to add that file without a keyboard.
