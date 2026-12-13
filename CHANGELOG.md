@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.20.8 — select many files, Windows 11 right-click menu, windows keep their size
+**Selecting files (phone folders, Google Drive, OneDrive)**
+- **Mouse:** click selects one; **Ctrl+click** adds or removes; **Shift+click** selects a range. Hovering a file shows a **check box**: click it to add that file without a keyboard.
+- **Finger:** **long-press** a file to start selection mode: check boxes appear, taps tick more files, and the bar shows **Select all** and **Done**. Untick the last file (or tap Done) to stop.
+- Google Drive and OneDrive now work the same way as phone folders: tap selects, tap again or double-tap opens.
+
+**Right-click menu, like Windows 11** (right-click, or long-press with a finger)
+- Icon row on top: **Cut, Copy, Rename, Share, Delete** (Share sends files through Android's Share menu).
+- Then **Open**, **Open with…** (files) or **Open in new window** (folders), **Paste into folder** (folders, when something is cut or copied), **Copy as path**, **Select all**, **Properties**. With several files selected, it acts on all of them.
+- Google Drive / OneDrive: **Rename, Share link, Delete**, then Open, Open in browser, offline copies, **Copy link**, Select all, Properties.
+
+**Storage details** (This PC › Phone storage › tap the drive, or "Storage details")
+- A coloured bar and list show what uses the phone's space: **Apps, Images, Videos, Audio, Documents & other, System & other**, and free space.
+- **Largest files** (10 MB and up) with filters, newest location and size: tap to open; tick photos, videos or audio and **Move to Trash** (Android confirms; restorable for 30 days from the Recycle bin).
+- **Biggest folders** (e.g. DCIM/Camera, WhatsApp media, Screenshots) and **Apps** by size (tap one for App info to clear its cache or uninstall).
+- **Suggestions**: large videos, big downloads and installers, WhatsApp media, screenshots, app cache, plus what to allow for a complete picture (media access, Usage access, Download/Documents folders).
+- **Ask Claude about it**: sends a text summary (folder and file names with sizes, never file contents) to your Claude chat for clean-up advice.
+
+**Windows keep their size**
+- Opening a window or app no longer resizes the File Explorer (or any window). A tiled desktop (Side by side / Grid) becomes free-form when you open another window, so nothing already open moves; choose a layout again to re-tile.
+- When the keyboard or split screen makes the desktop smaller, windows shrink to fit and get their size back when the room returns.
+
+**Google Drive and OneDrive header on one line**
+- In File Explorer, the account bar of Google Drive / OneDrive is now a single slim line: your e-mail with the free space under it, a compact search box, New folder and Refresh. The tall search field on its own line is gone, so the file list gets that space back. In a narrow window the free space is shortened ("4482.5 GB free") and New folder becomes an icon.
+
 ## 1.20.7 — resize windows from every edge and corner
 - **Every FoldDesk window** (File Explorer, Settings, Notes, the browser…) now resizes from all four edges and all four corners, as on Windows. Drag just outside or right on a window's edge; the opposite side stays put. The bottom-right grip still works.
 - The resize areas are a little wider for a finger than for a mouse. Beside the title bar they stay outside the window, so the minimize, maximize and close buttons are never covered.

@@ -1,6 +1,7 @@
 package com.folddesk.os.files
 
 import android.net.Uri
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -116,6 +117,9 @@ class RecycleBinActions(
 // ------------------------------------------------------------------------------------------------
 // Stateful screen
 // ------------------------------------------------------------------------------------------------
+
+/** Test tag of the Recycle Bin's scrolling list (UI tests scroll it). */
+const val RECYCLE_BIN_LIST_TAG = "recycle-bin-list"
 
 /**
  * Recycle Bin, in three clearly separate parts:
@@ -345,7 +349,7 @@ private fun formatBytes(b: Long): String = when {
 fun RecycleBinContent(state: RecycleBinUiState, actions: RecycleBinActions, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.fillMaxSize().testTag(RECYCLE_BIN_LIST_TAG), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
             // ---------------- A. FoldDesk Recycle Bin ----------------
             item(key = "a_head") {
                 SectionHeader(

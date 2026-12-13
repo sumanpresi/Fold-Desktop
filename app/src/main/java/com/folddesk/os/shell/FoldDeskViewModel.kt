@@ -110,6 +110,8 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     val layoutMode: StateFlow<WindowLayoutMode> = _layoutMode.asStateFlow()
 
     private val _activePage = MutableStateFlow(0)
+    /** Window sizes from before the desktop shrank (keyboard, split screen), restored when room returns. */
+    private val deskFit = com.folddesk.os.windowmanager.DeskFitMemory()
     val activePage: StateFlow<Int> = _activePage.asStateFlow()
 
     private val _totalPages = MutableStateFlow(1)
@@ -248,7 +250,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
                     windowEngine.clampToBounds(restored, w, h)
                 }
                 _layoutMode.value == WindowLayoutMode.FREEFORM -> {
-                    windowEngine.clampToBounds(current, w, h)
+                    deskFit.fit(current, w, h, windowEngine::clampToBounds)
                 }
                 else -> {
                     windowEngine.arrangeLayout(current, _layoutMode.value, w, h, hinge, _splitRatio.value)
@@ -289,13 +291,15 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             _deskSizeDp.value = Pair(widthDp, heightDp)
             val hinge = deskHinge()
             val next = if (_layoutMode.value == WindowLayoutMode.FREEFORM) {
-                windowEngine.clampToBounds(_windows.value, widthDp, heightDp)
+                // Keyboard / split screen: fit windows in, and give them their size back when the room returns.
+                deskFit.fit(_windows.value, widthDp, heightDp, windowEngine::clampToBounds)
             } else {
                 windowEngine.arrangeLayout(_windows.value, _layoutMode.value, widthDp, heightDp, hinge, _splitRatio.value)
             }
             updateWindowsWithLifecycle(next)
         }
     }
+
 
     fun openWindow(
         appType: InternalAppType,
@@ -308,20 +312,20 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             phoneCalculatorPackage()?.let { launchApp(AppRef.Android(it), popup = true); return }
         }
         val (w, h) = _deskSizeDp.value
-        val created = windowEngine.createWindow(
-            existing = _windows.value,
+        // Opening a window never resizes or moves the windows already open, as on Windows. If this desktop was
+        // tiled (Side by side / Grid), it becomes free-form: the tiled windows keep their size and place, and the
+        // new one opens on top. Choosing a layout again tiles everything once more.
+        val wasTiled = _layoutMode.value != WindowLayoutMode.FREEFORM
+        val base = leaveTiledModeForManualEdit()
+        val arranged = windowEngine.createWindow(
+            existing = base,
             appType = appType,
             deskWidthDp = w,
             deskHeightDp = h,
             customTitle = customTitle,
             payload = payload,
-            activePage = _activePage.value
+            activePage = if (wasTiled) 0 else _activePage.value
         )
-        val arranged = if (_layoutMode.value == WindowLayoutMode.FREEFORM) {
-            created
-        } else {
-            windowEngine.arrangeLayout(created, _layoutMode.value, w, h, deskHinge(), _splitRatio.value)
-        }
         val newPage = arranged.lastOrNull()?.pageIndex ?: 0
         updateWindowsWithLifecycle(arranged, targetPage = newPage)
         _recentApps.update { list -> (listOf(appType) + list.filterNot { it == appType }).take(6) }

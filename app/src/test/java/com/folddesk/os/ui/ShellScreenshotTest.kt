@@ -1,5 +1,6 @@
 package com.folddesk.os.ui
 
+import androidx.compose.ui.test.onNodeWithTag
 import android.graphics.Bitmap
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -200,14 +201,13 @@ class ShellScreenshotTest {
             vm.setShellStyle("windows11")
             vm.windows.value.forEach { vm.closeWindow(it.id) }
             vm.openRecycleBin()
+            // Windows open at their normal size now (no auto-tiling); maximize so the whole navigation pane is on screen.
+            vm.windows.value.lastOrNull()?.let { vm.toggleMaximizeWindow(it.id) }
         }
         settle()
         save("14_recycle_bin")
         compose.onNodeWithText("Nothing here. Files you delete in File Explorer will appear here first.").assertExists()
-        compose.onNode(
-            androidx.compose.ui.test.hasScrollToNodeAction() and
-                androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("FoldDesk Recycle Bin (0)"))
-        ).performScrollToNode(androidx.compose.ui.test.hasText("Open Gallery Trash"))
+        compose.onNodeWithTag(com.folddesk.os.files.RECYCLE_BIN_LIST_TAG).performScrollToNode(androidx.compose.ui.test.hasText("Open Gallery Trash"))
         compose.onNodeWithText("Open Gallery Trash").assertExists()
         compose.onNodeWithContentDescription("Phone storage").performClick()
         settle()

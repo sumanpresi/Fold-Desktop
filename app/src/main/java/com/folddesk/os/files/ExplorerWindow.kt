@@ -2,6 +2,19 @@ package com.folddesk.os.files
 
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Tab
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -143,6 +156,8 @@ object ExplorerPolicy {
     const val THIS_PC = "folddesk:thispc"
     const val PHONE = "folddesk:phone"
     const val RECYCLE = "folddesk:recycle"
+    /** Storage details: what uses the phone's space, biggest folders and files. */
+    const val STORAGE = "folddesk:storage"
     const val PRIMARY_ROOT_DOC_ID = "primary:"
     const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
@@ -290,6 +305,7 @@ fun ExplorerWindow(
     val isThisPc = place.rootUri == ExplorerPolicy.THIS_PC
     val isPhone = place.rootUri == ExplorerPolicy.PHONE
     val isRecycle = place.rootUri == ExplorerPolicy.RECYCLE
+    val isStorage = place.rootUri == ExplorerPolicy.STORAGE
     val isDownloads = place.rootUri == DownloadsPolicy.PLACE
     val driveEmail = DrivePlaces.emailOf(place.rootUri)
     val oneDriveAccount = OneDrivePlaces.accountOf(place.rootUri)
@@ -334,6 +350,9 @@ fun ExplorerWindow(
     var sortField by remember { mutableStateOf(ExplorerSortField.NAME) }
     var sortAsc by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf(setOf<String>()) }
+    // Last item clicked: where a Shift+click range starts.
+    var anchor by remember { mutableStateOf<String?>(null) }
+    var propertiesFor by remember { mutableStateOf<List<SafFileItem>?>(null) }
     var clipboard by remember { mutableStateOf<Pair<List<SafFileItem>, Boolean>?>(null) } // items, isMove
     var progressLabel by remember { mutableStateOf<String?>(null) }
     var progressCopied by remember { mutableLongStateOf(0L) }
@@ -366,6 +385,7 @@ fun ExplorerWindow(
 
     LaunchedEffect(currentDoc?.uri, reloadKey) {
         selected = emptySet()
+        anchor = null
         tickMode = false
         if (currentDoc == null) { items = emptyList(); return@LaunchedEffect }
         loading = true
@@ -378,6 +398,8 @@ fun ExplorerWindow(
         ExplorerPolicy.sort(items.filter { search.isBlank() || it.name.contains(search, ignoreCase = true) }, sortField, sortAsc)
     }
     val selectedItems = shown.filter { it.uri.toString() in selected }
+    // Read by long-running pointer handlers, so always the list as it is now (after sorting or searching).
+    val orderedKeys by rememberUpdatedState(shown.map { it.uri.toString() })
 
     fun open(item: SafFileItem) {
         if (item.isDirectory) go(place.copy(segments = place.segments + item.name))
@@ -408,7 +430,13 @@ fun ExplorerWindow(
         else onStatusMessage("Couldn't open the browser for the Microsoft sign-in.")
     }
 
-    fun toggle(key: String) { selected = if (key in selected) selected - key else selected + key }
+    fun currentSel() = FileSelection(selected, anchor)
+    fun applySel(sel: FileSelection) { selected = sel.keys; anchor = sel.anchor }
+    fun toggle(key: String) {
+        applySel(currentSel().tick(key))
+        // Selection mode (from a long-press) ends when the last item is unticked.
+        if (tickMode && selected.isEmpty()) tickMode = false
+    }
 
     fun findDuplicates() {
         val root = currentDoc ?: return
@@ -443,9 +471,9 @@ fun ExplorerWindow(
     }
 
     /** Paste like Windows: files and whole folders (with everything inside), verified, with progress and a summary. */
-    fun paste() {
+    fun paste(into: DocumentFile? = currentDoc) {
         val (srcItems, isMove) = clipboard ?: return
-        val target = currentDoc ?: return
+        val target = into ?: return
         if (srcItems.isEmpty()) return
         val folders = srcItems.filter { it.isDirectory }
         if (folders.any { fileRepository.isSameOrInside(it.uri, target.uri) }) {
@@ -498,6 +526,16 @@ fun ExplorerWindow(
                 reloadKey++
             }
         }
+    }
+
+    /** Right-click a folder → "Paste into folder": pastes the clipboard inside it without opening it. */
+    fun pasteInto(folder: SafFileItem) {
+        val path = place.segments + folder.name
+        // resolvePathFromRoot stops at the last folder it finds; only a full match is the right folder.
+        val doc = runCatching { fileRepository.resolvePathFromRoot(rootDoc, path) }.getOrNull()
+            ?.takeIf { it.size == path.size + 1 }?.lastOrNull()
+        if (doc == null || !doc.isDirectory) { onStatusMessage("Couldn't open ${folder.name} to paste into it."); return }
+        paste(doc)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -618,6 +656,11 @@ fun ExplorerWindow(
                             CrumbSep()
                             Crumb(DrivePlaces.nameOf(seg)) { go(place.copy(segments = place.segments.take(i + 1))) }
                         }
+                    } else if (isStorage) {
+                        CrumbSep()
+                        Crumb("Phone storage") { go(ExplorerPlace(ExplorerPolicy.PHONE, emptyList())) }
+                        CrumbSep()
+                        Crumb("Storage") {}
                     } else if (isPhone || isRecycle || isDownloads) {
                         CrumbSep()
                         Crumb(if (isPhone) "Phone storage" else if (isDownloads) "Downloads" else "Recycle bin") {}
@@ -819,8 +862,16 @@ fun ExplorerWindow(
                             },
                             refreshKey = storageLocations
                         )
+                    } else if (isStorage) {
+                        StorageView(
+                            allowedTrees = phoneFolderUris,
+                            onOpenFile = onOpenFile,
+                            onStatusMessage = onStatusMessage,
+                            onAddFolders = { go(ExplorerPlace(ExplorerPolicy.PHONE, emptyList())) }
+                        )
                     } else if (isPhone) {
                         PhoneStorageView(
+                            onStorageDetails = { go(ExplorerPlace(ExplorerPolicy.STORAGE, emptyList())) },
                             tiles = pcTiles,
                             phoneDrive = phoneDrive,
                             locations = phoneFolderUris,
@@ -891,20 +942,27 @@ fun ExplorerWindow(
                     } else {
                         Row(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(1f).fillMaxHeight()) {
-                        // Shared tap rules: tap selects (or ticks in tick mode), tap again / double-tap opens,
-                        // Ctrl+click adds to the selection, long-press or right-click opens the menu.
+                        // Shared tap rules, as in Windows File Explorer:
+                        //  - tap / click selects; tap the selected item again (or double-tap) opens it
+                        //  - Ctrl+click adds or removes, Shift+click selects a range, the check box adds or removes
+                        //  - right-click opens the menu
+                        //  - long-press (finger) starts selection mode: the item is ticked, check boxes appear on
+                        //    every item, taps tick more items, and the menu opens for the selection
                         fun Modifier.itemGestures(item: SafFileItem, key: String, isSel: Boolean): Modifier = this
                             .pointerInput(key, isSel) {
                                 awaitPointerEventScope {
                                     while (true) {
                                         val e = awaitPointerEvent(PointerEventPass.Initial)
-                                        if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
+                                        if (e.type != PointerEventType.Press) continue
+                                        val ctrl = e.keyboardModifiers.isCtrlPressed
+                                        val shift = e.keyboardModifiers.isShiftPressed
+                                        if (e.buttons.isSecondaryPressed) {
                                             e.changes.forEach { it.consume() }
-                                            if (!isSel) selected = setOf(key)
+                                            if (!isSel) applySel(FileSelection(setOf(key), key))
                                             menuFor = key
-                                        } else if (e.type == PointerEventType.Press && e.keyboardModifiers.isCtrlPressed) {
+                                        } else if (ctrl || shift) {
                                             e.changes.forEach { it.consume() }
-                                            toggle(key)
+                                            applySel(currentSel().click(key, orderedKeys, ctrl = ctrl, shift = shift))
                                         }
                                     }
                                 }
@@ -914,29 +972,64 @@ fun ExplorerWindow(
                                     when {
                                         tickMode -> toggle(key)
                                         isSel && selected.size == 1 -> open(item)
-                                        else -> selected = setOf(key)
+                                        else -> applySel(currentSel().click(key, orderedKeys))
                                     }
                                 },
                                 onDoubleClick = { if (tickMode) toggle(key) else open(item) },
-                                onLongClick = { if (!isSel) selected = if (tickMode) selected + key else setOf(key); menuFor = key }
+                                onLongClick = {
+                                    if (!isSel) applySel(if (tickMode) currentSel().tick(key) else FileSelection(setOf(key), key))
+                                    tickMode = true
+                                    menuFor = key
+                                }
                             )
 
                         @Composable
                         fun ItemMenu(item: SafFileItem, key: String, isSel: Boolean) {
-                            DropdownMenu(expanded = menuFor == key, onDismissRequest = { menuFor = null }) {
-                                val targets = if (isSel) selectedItems.ifEmpty { listOf(item) } else listOf(item)
-                                DropdownMenuItem(text = { Text("Open") }, onClick = { menuFor = null; open(item) })
-                                if (!item.isDirectory) DropdownMenuItem(text = { Text("Open in pop-up window…") }, onClick = { menuFor = null; popupChooserFor = item })
-                                if (item.isDirectory) DropdownMenuItem(text = { Text("Open in new window") }, onClick = {
-                                    menuFor = null; onOpenInNewWindow(place.rootUri, place.segments + item.name)
-                                })
-                                DropdownMenuItem(text = { Text("Cut") }, onClick = { menuFor = null; clipboard = targets to true })
-                                DropdownMenuItem(text = { Text("Copy") }, onClick = { menuFor = null; clipboard = targets to false })
-                                if (targets.size == 1) DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renameTarget = item; renameInput = item.name })
-                                else DropdownMenuItem(text = { Text("Batch rename ${targets.size} items…") }, onClick = { menuFor = null; batchRenameItems = targets })
-                                DropdownMenuItem(text = { Text("Delete") }, onClick = { menuFor = null; deleteTargets = targets })
-                                if (!narrow) DropdownMenuItem(text = { Text("Properties") }, onClick = { menuFor = null; showDetailsPane = true })
-                            }
+                            val targets = if (isSel) selectedItems.ifEmpty { listOf(item) } else listOf(item)
+                            val many = targets.size > 1
+                            FileContextMenu(
+                                expanded = menuFor == key,
+                                onDismiss = { menuFor = null },
+                                title = if (many) "${targets.size} items selected" else null,
+                                quickActions = listOf(
+                                    MenuQuickAction(Icons.Default.ContentCut, "Cut") {
+                                        clipboard = targets to true
+                                        onStatusMessage("Cut ${targets.size} item(s). Open a folder and Paste.")
+                                    },
+                                    MenuQuickAction(Icons.Default.ContentCopy, "Copy") {
+                                        clipboard = targets to false
+                                        onStatusMessage("Copied ${targets.size} item(s). Open a folder and Paste.")
+                                    },
+                                    MenuQuickAction(Icons.Default.DriveFileRenameOutline, "Rename", enabled = !many) {
+                                        renameTarget = item; renameInput = item.name
+                                    },
+                                    MenuQuickAction(Icons.Default.Share, "Share", enabled = targets.none { it.isDirectory }) {
+                                        if (!FileActions.share(context, targets.map { it.uri to it.mimeType }))
+                                            onStatusMessage("No app can receive these files.")
+                                    },
+                                    MenuQuickAction(Icons.Default.Delete, "Delete") { deleteTargets = targets }
+                                ),
+                                entries = buildList {
+                                    add(MenuEntry(if (item.isDirectory) Icons.Default.FolderOpen else Icons.AutoMirrored.Filled.OpenInNew, "Open") { open(item) })
+                                    if (item.isDirectory) add(MenuEntry(Icons.Default.Tab, "Open in new window") {
+                                        onOpenInNewWindow(place.rootUri, place.segments + item.name)
+                                    }) else add(MenuEntry(Icons.Default.Apps, "Open with…") { popupChooserFor = item })
+                                    if (many) add(MenuEntry(Icons.Default.DriveFileRenameOutline, "Rename ${targets.size} items…") { batchRenameItems = targets })
+                                    if (clipboard != null && item.isDirectory && !many) add(MenuEntry(Icons.Default.ContentPaste, "Paste into folder", dividerBefore = true) {
+                                        pasteInto(item)
+                                    })
+                                    add(MenuEntry(Icons.Default.Link, "Copy as path", dividerBefore = !(clipboard != null && item.isDirectory && !many)) {
+                                        FileActions.copyText(context, "Path", FileActions.pathText(listOf(rootLabel) + place.segments, targets.map { it.name }))
+                                        onStatusMessage(if (many) "Copied ${targets.size} paths." else "Copied the path of ${item.name}.")
+                                    })
+                                    add(MenuEntry(Icons.Default.SelectAll, "Select all") { applySel(currentSel().selectAll(orderedKeys)) })
+                                    if (tickMode) add(MenuEntry(Icons.Default.Close, "Stop selecting") { tickMode = false; applySel(FileSelection.NONE) })
+                                    add(MenuEntry(Icons.Outlined.Info, "Properties", dividerBefore = true) {
+                                        if (narrow) propertiesFor = targets else { applySel(FileSelection(targets.map { it.uri.toString() }.toSet(), key)); showDetailsPane = true }
+                                    })
+                                },
+                                showShortcuts = false
+                            )
                         }
 
                         if (!largeIcons) {
@@ -946,7 +1039,7 @@ fun ExplorerWindow(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             fun header(field: ExplorerSortField) { if (sortField == field) sortAsc = !sortAsc else { sortField = field; sortAsc = true } }
-                            if (tickMode) Spacer(Modifier.width(32.dp))
+                            Spacer(Modifier.width(28.dp))
                             HeaderCell("Name", sortField == ExplorerSortField.NAME, sortAsc, Modifier.weight(1f)) { header(ExplorerSortField.NAME) }
                             HeaderCell("Date modified", sortField == ExplorerSortField.DATE, sortAsc, Modifier.width(if (narrow) 112.dp else 150.dp)) { header(ExplorerSortField.DATE) }
                             if (showType && !showDetailsPane) HeaderCell("Type", sortField == ExplorerSortField.TYPE, sortAsc, Modifier.width(130.dp)) { header(ExplorerSortField.TYPE) }
@@ -973,6 +1066,8 @@ fun ExplorerWindow(
                                 val item = shown[idx]
                                 val key = item.uri.toString()
                                 val isSel = key in selected
+                                val hover = remember { MutableInteractionSource() }
+                                val hovered by hover.collectIsHoveredAsState()
                                 Box {
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -980,14 +1075,15 @@ fun ExplorerWindow(
                                             .padding(4.dp)
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                                            .hoverable(hover)
                                             .itemGestures(item, key, isSel)
                                             .padding(6.dp)
                                     ) {
                                         Box {
                                             ItemThumb(item, 84.dp)
-                                            if (tickMode) Icon(
-                                                if (isSel) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank, contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp).align(Alignment.TopStart)
+                                            FileSelectBox(
+                                                visible = tickMode || isSel || hovered, checked = isSel, label = item.name,
+                                                onToggle = { toggle(key) }, modifier = Modifier.align(Alignment.TopStart)
                                             )
                                         }
                                         Spacer(Modifier.height(4.dp))
@@ -1000,6 +1096,8 @@ fun ExplorerWindow(
                             items(shown, key = { it.uri.toString() }) { item ->
                                 val key = item.uri.toString()
                                 val isSel = key in selected
+                                val hover = remember { MutableInteractionSource() }
+                                val hovered by hover.collectIsHoveredAsState()
                                 Box {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1008,10 +1106,11 @@ fun ExplorerWindow(
                                             .padding(horizontal = 6.dp, vertical = 1.dp)
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                                            .hoverable(hover)
                                             .itemGestures(item, key, isSel)
-                                            .padding(horizontal = 6.dp, vertical = 7.dp)
+                                            .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
                                     ) {
-                                        if (tickMode) Checkbox(checked = isSel, onCheckedChange = { toggle(key) }, modifier = Modifier.size(32.dp))
+                                        FileSelectBox(visible = tickMode || isSel || hovered, checked = isSel, label = item.name, onToggle = { toggle(key) })
                                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                             ItemThumb(item, 22.dp)
                                             Spacer(Modifier.width(10.dp))
@@ -1068,12 +1167,17 @@ fun ExplorerWindow(
                 } else {
                     Text(
                         modifier = Modifier.weight(1f),
-                        text = if (driveEmail != null) "Google Drive" else if (oneDriveAccount != null) "OneDrive" else if (isThisPc) "This PC" else if (isPhone) "Phone storage" else if (isRecycle) "Recycle bin" else if (isDownloads) "Downloads" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
+                        text = if (driveEmail != null) "Google Drive" else if (oneDriveAccount != null) "OneDrive" else if (isThisPc) "This PC" else if (isPhone) "Phone storage" else if (isRecycle) "Recycle bin" else if (isDownloads) "Downloads" else if (isStorage) "Storage" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
                             (if (selected.isNotEmpty()) "    ${selected.size} selected" else "") +
                             (clipboard?.let { "    ${it.first.size} on clipboard (${if (it.second) "cut" else "copy"})" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    // Selection mode (long-press): quick ways to select everything or stop.
+                    if (tickMode && !isVirtual && !isRecycle && !isDownloads) {
+                        TextButton(onClick = { applySel(currentSel().selectAll(orderedKeys)) }) { Text("Select all") }
+                        TextButton(onClick = { tickMode = false; applySel(FileSelection.NONE) }) { Text("Done") }
+                    }
                     // View switch, bottom right like Windows: Details / Large icons
                     // Bottom right like Windows: Details / Large icons. This PC, Phone storage and cloud drives
                     // switch between tiles and a details list; folders between rows and big icons.
@@ -1086,6 +1190,25 @@ fun ExplorerWindow(
     }
 
     // ── Dialogs
+    propertiesFor?.let { targets ->
+        val files = targets.filter { !it.isDirectory }
+        val folders = targets.size - files.size
+        val one = targets.singleOrNull()
+        FilePropertiesDialog(
+            title = one?.name ?: "${targets.size} items",
+            lines = buildList {
+                add(PropertyLine("Type", one?.let { ExplorerPolicy.typeOf(it) } ?: buildString {
+                    if (files.isNotEmpty()) append("${files.size} file${if (files.size == 1) "" else "s"}")
+                    if (folders > 0) { if (isNotEmpty()) append(", "); append("$folders folder${if (folders == 1) "" else "s"}") }
+                }))
+                add(PropertyLine("Location", (listOf(rootLabel) + place.segments).joinToString(" › ")))
+                if (files.isNotEmpty()) add(PropertyLine(if (folders > 0) "Size of files" else "Size",
+                    ExplorerPolicy.formatSize(files.first().copy(sizeBytes = files.sumOf { it.sizeBytes.coerceAtLeast(0L) }))))
+                if (one != null && one.lastModified > 0) add(PropertyLine("Modified", ExplorerPolicy.formatDate(one.lastModified)))
+            },
+            onDismiss = { propertiesFor = null }
+        )
+    }
     if (showAddCloud) {
         // Only real cloud services: Google Drive and OneDrive sign in directly (their apps can't share folders),
         // other cloud apps share a folder through Android's picker.
@@ -1811,6 +1934,7 @@ private fun LocationNavItem(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PhoneStorageView(
+    onStorageDetails: () -> Unit,
     tiles: Boolean,
     phoneDrive: DriveCapacity?,
     locations: List<String>,
@@ -1828,9 +1952,10 @@ private fun PhoneStorageView(
             title = "Phone storage (C:)",
             freeBytes = phoneDrive?.freeBytes ?: 0L,
             totalBytes = phoneDrive?.totalBytes ?: 0L,
-            onClick = {},
+            onClick = onStorageDetails,
             width = 340.dp
         )
+        TextButton(onClick = onStorageDetails) { Text("Storage details: what's using space, largest files…") }
         Spacer(Modifier.height(12.dp))
         Win11SectionHeader("Folders on this phone")
         // Known folders not allowed yet still show, so one tap asks Android for them.
