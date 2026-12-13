@@ -178,6 +178,8 @@ fun DesktopTaskbar(
     onPin: (AppRef) -> Unit = {},
     onForgetRunning: (AppRef) -> Unit = {},
     onLaunchFullScreen: (AppRef) -> Unit = onLaunchPinned,
+    onFillDesktop: (AppRef) -> Unit = {},
+    onDefaultSize: (AppRef) -> Unit = {},
     weather: com.folddesk.os.weather.WeatherInfo? = null,
     onWeatherClick: () -> Unit = {},
     onOpenSearch: () -> Unit = {}
@@ -382,6 +384,8 @@ Surface(
                             canMoveRight = isPinned && index < pinnedApps.size - 1,
                             onLaunch = { onLaunchPinned(ref) },
                             onLaunchFullScreen = { onLaunchFullScreen(ref) },
+                            onFillDesktop = { onFillDesktop(ref) },
+                            onDefaultSize = { onDefaultSize(ref) },
                             onNewWindow = { onNewWindow(ref) },
                             onUnpin = { if (isPinned) onUnpin(ref) else onForgetRunning(ref) },
                             onMove = { delta -> onMovePinned(ref, delta) },
@@ -580,6 +584,8 @@ private fun PinnedTaskbarIcon(
     pinned: Boolean = true,
     onPin: () -> Unit = {},
     onLaunchFullScreen: () -> Unit = onLaunch,
+    onFillDesktop: () -> Unit = {},
+    onDefaultSize: () -> Unit = {},
     onNewWindow: () -> Unit = onLaunch,
     shortcutNumber: Int? = null
 ) {
@@ -680,7 +686,10 @@ private fun PinnedTaskbarIcon(
                 DropdownMenuItem(text = { Text("New window") }, onClick = { menu = false; onNewWindow() })
             }
             if (ref is AppRef.Android) {
-                DropdownMenuItem(text = { Text("Open full screen") }, onClick = { menu = false; onLaunchFullScreen() })
+                // Pop-up sized to FoldDesk's desktop area: as big as it gets while the taskbar stays visible.
+                DropdownMenuItem(text = { Text("Fill desktop (keep taskbar)") }, onClick = { menu = false; onFillDesktop() })
+                if (running) DropdownMenuItem(text = { Text("Default size") }, onClick = { menu = false; onDefaultSize() })
+                DropdownMenuItem(text = { Text("Open full screen (leaves FoldDesk)") }, onClick = { menu = false; onLaunchFullScreen() })
             }
             if (canMoveLeft) DropdownMenuItem(text = { Text("Move left") }, onClick = { menu = false; onMove(-1) })
             if (canMoveRight) DropdownMenuItem(text = { Text("Move right") }, onClick = { menu = false; onMove(1) })

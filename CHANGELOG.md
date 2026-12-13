@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.20.12 — Android app pop-ups stay on the desktop
+- Android apps opened from FoldDesk (Calculator, Spotify, YouTube…) now open **inside FoldDesk's desktop area**, centred between the top bar and the taskbar, instead of centred on the whole screen where they could cover the taskbar. Side by side / Grid / Cascade for pop-ups use the real desktop area too.
+- New in an app's taskbar menu (long-press or right-click its icon): **Fill desktop (keep taskbar)**, the biggest size that still keeps the taskbar visible, and **Default size**. "Open full screen" is now labelled "(leaves FoldDesk)".
+- What FoldDesk can't do: an Android app's pop-up window belongs to Android (One UI), including its title bar buttons. FoldDesk can only suggest its size when it opens it, can't add buttons to it, and can't stop One UI's own full-screen button from taking the app out of FoldDesk. Use **Fill desktop** instead of that button.
+
 ## 1.20.11 — subtle window animations
 - Opening or restoring a window (from the taskbar, Start or a shortcut) rises it a little from the taskbar while it fades in; minimizing shrinks it toward the taskbar and fades it out, like Windows 11. About 0.17 s, so nothing feels slower.
 - Off when Android's animations are off (Settings › Accessibility › Remove animations).

@@ -180,6 +180,7 @@ fun DesktopShellScreen(
     onImportBackup: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val rootView = androidx.compose.ui.platform.LocalView.current
     val baseDensity = LocalDensity.current
     val systemIsDark = isSystemInDarkTheme()
     val preferences by viewModel.preferences.collectAsState()
@@ -557,6 +558,11 @@ fun DesktopShellScreen(
                         // Lets the view model translate the fold/hinge position into desktop-canvas coordinates.
                         val origin = coords.positionInWindow()
                         viewModel.updateDeskOriginDp(origin.x / baseDensity.density, origin.y / baseDensity.density)
+                        // Where the desktop area is on the SCREEN (px), so Android pop-ups open inside it.
+                        val onScreen = IntArray(2).also { rootView.getLocationOnScreen(it) }
+                        val l = onScreen[0] + origin.x.toInt()
+                        val t = onScreen[1] + origin.y.toInt()
+                        viewModel.setDeskScreenArea(l, t, l + coords.size.width, t + coords.size.height)
                     }
             ) {
                 val deskW = maxWidth.value
@@ -1327,6 +1333,8 @@ fun DesktopShellScreen(
                     onLaunchPinned = { viewModel.taskbarActivate(it) },
                     onNewWindow = { viewModel.launchApp(it, popup = true) },
                     onLaunchFullScreen = { viewModel.launchApp(it, popup = false) },
+                    onFillDesktop = { (it as? AppRef.Android)?.let { a -> viewModel.showAndroidAppFillingDesktop(a.packageName) } },
+                    onDefaultSize = { (it as? AppRef.Android)?.let { a -> viewModel.showAndroidAppDefaultSize(a.packageName) } },
                     onUnpin = { viewModel.unpinFromTaskbar(it) },
                     onMovePinned = { ref, d -> viewModel.movePinned(ref, d) },
                     driveLabels = drives.map { it.label },
