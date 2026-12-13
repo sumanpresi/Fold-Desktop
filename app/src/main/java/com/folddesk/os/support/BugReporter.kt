@@ -152,7 +152,22 @@ object BugReporter {
      * Opens Android's Share menu with the report as a text file plus the screenshot (if any).
      * Returns false if no app could receive it.
      */
-    suspend fun share(context: Context, report: String, screenshot: Bitmap?): Boolean {
+    /** Most photos a report carries, so a share doesn't fail or take ages on a slow connection. */
+    const val MAX_PHOTOS = 5
+
+    /** File name for an attached photo: the report's stamp, its place and an extension from its type. */
+    fun photoFileName(stamp: String, index: Int, mimeType: String?): String {
+        val ext = when (mimeType?.lowercase()) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            "image/heic", "image/heif" -> "heic"
+            else -> "jpg"
+        }
+        return "FoldDesk-bug-$stamp-photo${index + 1}.$ext"
+    }
+
+    suspend fun share(context: Context, report: String, screenshot: Bitmap?, photos: List<android.net.Uri> = emptyList()): Boolean {
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val authority = "${context.packageName}.fileprovider"
         val uris = withContext(Dispatchers.IO) {
@@ -167,6 +182,15 @@ object BugReporter {
                 png.outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 list.add(0, FileProvider.getUriForFile(context, authority, png))
             }
+            // Photos the person picked are copied in, so the receiving app can read them like the report.
+            photos.take(MAX_PHOTOS).forEachIndexed { i, src ->
+                runCatching {
+                    val out = File(dir, photoFileName(stamp, i, context.contentResolver.getType(src)))
+                    context.contentResolver.openInputStream(src)?.use { input -> out.outputStream().use { input.copyTo(it) } }
+                        ?: error("unreadable")
+                    list += FileProvider.getUriForFile(context, authority, out)
+                }
+            }
             list
         }
         val subject = "FoldDesk bug report (${AppVersion.full})"
@@ -180,7 +204,7 @@ object BugReporter {
             putExtra(Intent.EXTRA_SUBJECT, subject)
             putExtra(Intent.EXTRA_TITLE, subject)
             putExtra(Intent.EXTRA_TEXT, "Bug in FoldDesk. Details are in the attached report" +
-                if (uris.size > 1) " and screenshot." else ".")
+                if (uris.size > 1) " and pictures." else ".")
             val clip = ClipData.newRawUri(subject, uris[0])
             uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
             clipData = clip

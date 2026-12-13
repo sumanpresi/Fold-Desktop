@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,7 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +63,11 @@ fun BugReportDialog(draft: BugReportDraft, onDismiss: () -> Unit) {
     var description by remember { mutableStateOf("") }
     var includeScreenshot by remember { mutableStateOf(draft.screenshot != null) }
     var busy by remember { mutableStateOf(false) }
+    var photos by remember { mutableStateOf(listOf<android.net.Uri>()) }
+    // Android's photo picker: no storage permission needed, and only the chosen photos are shared with FoldDesk.
+    val pickPhotos = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(BugReporter.MAX_PHOTOS)
+    ) { picked -> photos = (photos + picked).distinct().take(BugReporter.MAX_PHOTOS) }
 
     suspend fun report() = withContext(Dispatchers.IO) { BugReporter.buildReport(description, draft.screenState) }
 
@@ -98,6 +108,15 @@ fun BugReportDialog(draft: BugReportDraft, onDismiss: () -> Unit) {
                 } else {
                     Text("The screenshot couldn't be taken, so only the details will be sent.", style = MaterialTheme.typography.bodySmall)
                 }
+                BugPhotosRow(
+                    photos = photos,
+                    enabled = !busy,
+                    onAdd = {
+                        pickPhotos.launch(androidx.activity.result.PickVisualMediaRequest(
+                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onRemove = { u -> photos = photos - u }
+                )
                 Text(
                     "Also attached: FoldDesk's version, your phone, the fold state, open windows and recent errors. " +
                         "Choose Claude in the Share menu.",
@@ -112,7 +131,7 @@ fun BugReportDialog(draft: BugReportDraft, onDismiss: () -> Unit) {
                 onClick = {
                     busy = true
                     scope.launch {
-                        val ok = BugReporter.share(context, report(), if (includeScreenshot) draft.screenshot else null)
+                        val ok = BugReporter.share(context, report(), if (includeScreenshot) draft.screenshot else null, photos)
                         busy = false
                         if (ok) onDismiss()
                         else android.widget.Toast.makeText(context, "No app can receive the report. Use Copy text instead.", android.widget.Toast.LENGTH_LONG).show()
@@ -417,5 +436,59 @@ fun UpdatesSettingsSection(onReportBug: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+
+/** "Add photos" for a bug report: small previews of the chosen photos, each with a remove button. */
+@Composable
+fun BugPhotosRow(photos: List<android.net.Uri>, enabled: Boolean, onAdd: () -> Unit, onRemove: (android.net.Uri) -> Unit) {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedButton(
+                enabled = enabled && photos.size < BugReporter.MAX_PHOTOS,
+                onClick = onAdd
+            ) {
+                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (photos.isEmpty()) "Add photos" else "Add more")
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (photos.isEmpty()) "Screenshots or photos from your gallery (up to ${BugReporter.MAX_PHOTOS})"
+                else "${photos.size} photo${if (photos.size == 1) "" else "s"} added",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (photos.isNotEmpty()) Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            photos.forEachIndexed { i, u ->
+                val thumb by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, u) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching { context.contentResolver.loadThumbnail(u, android.util.Size(160, 160), null).asImageBitmap() }.getOrNull()
+                    }
+                }
+                androidx.compose.foundation.layout.Box(Modifier.size(64.dp)) {
+                    val t = thumb
+                    if (t != null) Image(t, contentDescription = "Photo ${i + 1}", contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)))
+                    else androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.fillMaxSize()) {}
+                    androidx.compose.material3.IconButton(
+                        onClick = { onRemove(u) },
+                        enabled = enabled,
+                        modifier = Modifier.align(Alignment.TopEnd).size(26.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Remove photo ${i + 1}",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50)))
+                    }
+                }
+            }
+        }
     }
 }
