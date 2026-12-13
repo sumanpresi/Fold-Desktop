@@ -1,5 +1,6 @@
 package com.folddesk.os.taskbar
 
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Thunderstorm
@@ -269,6 +270,14 @@ Surface(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
         ) {
+            // Left part: everything except the system tray. It is weighted, so Compose measures the tray first and
+            // the tray (quick settings, clock, bell) always keeps its full width at the right edge. Before, on a
+            // ~700 dp wide screen (unfolded, portrait) the left part used all the width and pushed the tray off.
+            Row(
+                modifier = Modifier.weight(1f).clipToBounds(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
+            ) {
             if (win11Look) {
                 WeatherChip(weather = weather, compact = compact, onClick = onWeatherClick)
             }
@@ -454,6 +463,8 @@ Surface(
                 IconButton(onClick = onNextDesktop, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Default.ChevronRight, contentDescription = "Next desktop", modifier = Modifier.size(16.dp))
                 }
+            }
+
             }
 
             // Windows 11: Wi-Fi / volume / battery open Quick settings (like the PC), the clock opens notifications

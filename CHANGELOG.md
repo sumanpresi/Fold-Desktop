@@ -7,6 +7,8 @@
 - **Phone notifications** (WhatsApp, SMS…) stay in Android's own panel, and the notification center says where to find it (swipe down from the top). FoldDesk doesn't read other apps' notifications: Google Play Protect blocks installing a file-installed app that can, so this build keeps them private to Android.
 - Fixed: two FoldDesk messages arriving in the same millisecond could crash the list.
 
+- Fixed: on the unfolded screen in portrait, the taskbar was wider than the screen and pushed the clock and bell off the right edge. The tray now always keeps its place; the pinned apps get the space that's left.
+
 **Apps reopen at their last size**
 - Close a window and open the same app again: it comes back at the size and place it had (maximized if it was maximized), as on Windows. Each app and web app is remembered separately, on this phone only. A second window of the same app opens slightly offset so both are visible; a size from the big screen is fitted to the cover screen.
 

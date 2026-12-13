@@ -59,23 +59,8 @@ abstract class NotificationCenterChecks(private val screenName: String) {
         // The bell must be fully on screen to be tapped.
         val root = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot
         val b = tray().fetchSemanticsNode().boundsInRoot
-        assertTrue("tray $b must be inside the screen $root", b.left >= root.left - 1f && b.right <= root.right + 1f && b.bottom <= root.bottom + 1f)
-    }
-
-    @Test
-    fun diagnosticSemanticClickOpensPanel() {
-        startClean()
-        val root = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot
-        val b = tray().fetchSemanticsNode().boundsInRoot
-        val c = b.center
-        val over = compose.onAllNodes(androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes()
-            .filter { it.boundsInRoot.contains(c) }
-            .map { n -> (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.joinToString()
-                ?: n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString() ?: "?") + "@" + n.boundsInRoot }
-        assertTrue("clickables at the tray's centre: $over", over.size == 1)
-        tray().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
-        val n = panelCount().fetchSemanticsNodes().size
-        assertTrue("semantic click: panels=$n tray=$b root=$root", n == 1)
+        val minW = with(compose.density) { 40.dp.toPx() }
+        assertTrue("tray $b must be fully visible inside the screen $root", b.width >= minW && b.left >= root.left - 1f && b.right <= root.right + 1f && b.bottom <= root.bottom + 1f)
     }
 
     @Test
