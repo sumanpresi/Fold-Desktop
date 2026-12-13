@@ -1447,7 +1447,12 @@ fun DesktopShellScreen(
                 onSend = {
                     com.folddesk.os.support.BugReporter.clearCrash(context)
                     pendingCrash = null
-                    supportScope.launch { com.folddesk.os.support.BugReporter.share(context, crash, null) }
+                    supportScope.launch {
+                        val r = runCatching { com.folddesk.os.support.BugReportChat.send(context, crash, null) }.getOrNull()
+                        if (r?.route == com.folddesk.os.support.BugReportChat.Route.CHAT) {
+                            android.widget.Toast.makeText(context, com.folddesk.os.support.BugReportChat.afterSendMessage(0, 0), android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
                 },
                 onDismiss = {
                     com.folddesk.os.support.BugReporter.clearCrash(context)

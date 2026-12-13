@@ -64,6 +64,8 @@ fun BugReportDialog(draft: BugReportDraft, onDismiss: () -> Unit) {
     var includeScreenshot by remember { mutableStateOf(draft.screenshot != null) }
     var busy by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf(listOf<android.net.Uri>()) }
+    remember { BugReportChat.load(context) }
+    val chatLink by BugReportChat.url.collectAsState()
     // Android's photo picker: no storage permission needed, and only the chosen photos are shared with FoldDesk.
     val pickPhotos = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(BugReporter.MAX_PHOTOS)
@@ -118,8 +120,14 @@ fun BugReportDialog(draft: BugReportDraft, onDismiss: () -> Unit) {
                     onRemove = { u -> photos = photos - u }
                 )
                 Text(
-                    "Also attached: FoldDesk's version, your phone, the fold state, open windows and recent errors. " +
-                        "Choose Claude in the Share menu.",
+                    "Also included: FoldDesk's version, your phone, the fold state, open windows and recent errors. " +
+                        if (chatLink != null) {
+                            "Send to my chat copies the report, saves the pictures to Pictures › FoldDesk bug reports and " +
+                                "opens your Claude chat. There, paste the report and attach the pictures with +."
+                        } else {
+                            "Choose Claude in the Share menu. Tip: save your Claude chat in Settings › Updates & bug reports " +
+                                "to send reports to the same chat every time."
+                        },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -131,19 +139,38 @@ fun BugReportDialog(draft: BugReportDraft, onDismiss: () -> Unit) {
                 onClick = {
                     busy = true
                     scope.launch {
-                        val ok = BugReporter.share(context, report(), if (includeScreenshot) draft.screenshot else null, photos)
+                        val shot = if (includeScreenshot) draft.screenshot else null
+                        val result = runCatching { BugReportChat.send(context, report(), shot, photos) }
+                            .getOrElse { BugReportChat.Outcome(BugReportChat.Route.FAILED) }
                         busy = false
-                        if (ok) onDismiss()
-                        else android.widget.Toast.makeText(context, "No app can receive the report. Use Copy text instead.", android.widget.Toast.LENGTH_LONG).show()
+                        when (result.route) {
+                            BugReportChat.Route.CHAT -> {
+                                android.widget.Toast.makeText(context, BugReportChat.afterSendMessage(result.savedPictures, result.wantedPictures), android.widget.Toast.LENGTH_LONG).show()
+                                onDismiss()
+                            }
+                            BugReportChat.Route.SHARE_MENU -> onDismiss()
+                            BugReportChat.Route.FAILED -> android.widget.Toast.makeText(context, "No app can receive the report. Use Copy text instead.", android.widget.Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             ) {
                 if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else Text("Send…")
+                else Text(if (chatLink != null) "Send to my chat" else "Send…")
             }
         },
         dismissButton = {
             Row {
+                if (chatLink != null) TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        val ok = runCatching {
+                            BugReporter.share(context, report(), if (includeScreenshot) draft.screenshot else null, photos)
+                        }.getOrDefault(false)
+                        busy = false
+                        if (ok) onDismiss()
+                        else android.widget.Toast.makeText(context, "No app can receive the report. Use Copy text instead.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Share…") }
                 TextButton(enabled = !busy, onClick = {
                     scope.launch {
                         BugReporter.copyToClipboard(context, report())
@@ -426,6 +453,7 @@ fun UpdatesSettingsSection(onReportBug: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        BugReportChatSetting()
         OutlinedButton(onClick = onReportBug) {
             Icon(Icons.Default.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -439,6 +467,61 @@ fun UpdatesSettingsSection(onReportBug: () -> Unit) {
     }
 }
 
+
+/** Settings: the Claude chat bug reports go to. Empty = Android's Share menu, as before. */
+@Composable
+private fun BugReportChatSetting() {
+    val context = LocalContext.current
+    remember { BugReportChat.load(context) }
+    val saved by BugReportChat.url.collectAsState()
+    var text by remember(saved) { mutableStateOf(saved.orEmpty()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Bug report chat", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text(
+            if (saved != null) "Reports go to this Claude chat. Clear it to use the Share menu again."
+            else "Paste the link of your Claude chat to send every report to that same chat. " +
+                "To get it, open the chat at claude.ai in your browser and copy the address (it starts with https://claude.ai/).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        val shownError = error
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it; error = null },
+            label = { Text("Claude chat link") },
+            placeholder = { Text("https://claude.ai/…") },
+            singleLine = true,
+            isError = error != null,
+            supportingText = if (shownError != null) { { Text(shownError) } } else null,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val changed = BugReportChat.normalize(text) != saved
+            Button(enabled = text.isNotBlank() && changed, onClick = {
+                if (BugReportChat.save(context, text)) {
+                    error = null
+                    android.widget.Toast.makeText(context, "Saved. Bug reports will go to this chat.", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    error = "That isn't a Claude chat link. It should start with https://claude.ai/"
+                }
+            }) { Text("Save") }
+            val link = saved
+            if (link != null) {
+                OutlinedButton(onClick = {
+                    if (!BugReportChat.openLink(context, link)) {
+                        android.widget.Toast.makeText(context, "No app could open the link.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Open") }
+                TextButton(onClick = { BugReportChat.clear(context); text = ""; error = null }) { Text("Clear") }
+            }
+        }
+    }
+}
 
 /** "Add photos" for a bug report: small previews of the chosen photos, each with a remove button. */
 @Composable
