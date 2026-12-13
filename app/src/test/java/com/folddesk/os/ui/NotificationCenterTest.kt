@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,16 @@ abstract class NotificationCenterChecks(private val screenName: String) {
         val root = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot
         val b = tray().fetchSemanticsNode().boundsInRoot
         assertTrue("tray $b must be inside the screen $root", b.left >= root.left - 1f && b.right <= root.right + 1f && b.bottom <= root.bottom + 1f)
+    }
+
+    @Test
+    fun diagnosticSemanticClickOpensPanel() {
+        startClean()
+        val root = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot
+        val b = tray().fetchSemanticsNode().boundsInRoot
+        tray().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
+        val n = panelCount().fetchSemanticsNodes().size
+        assertTrue("semantic click: panels=$n tray=$b root=$root", n == 1)
     }
 
     @Test
