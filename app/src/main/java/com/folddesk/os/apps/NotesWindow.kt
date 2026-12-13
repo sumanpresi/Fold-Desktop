@@ -148,8 +148,11 @@ fun NotesWindow(
     }
 
     LaunchedEffect(notes.isEmpty()) {
-        // notes starts empty before the database answers: only add the sample if the database is really empty.
-        if (notes.isEmpty() && noteDao.observeAll().first().isEmpty()) {
+        // notes starts empty before the database answers: read the database itself in that case. Only add the
+        // sample if the database is really empty. (Before, a database that already had notes but hadn't reached
+        // `notes` yet made `notes.first()` below crash the app.)
+        val known = if (notes.isEmpty()) noteDao.observeAll().first() else notes
+        if (known.isEmpty()) {
             val id = noteDao.upsert(
                 NoteEntity(
                     title = "Quick Note",
@@ -163,7 +166,7 @@ fun NotesWindow(
             editGen = 0L; savedGen = 0L; statusLabel = "Saved"
             onPayloadChange { it.copy(selectedNoteId = id) }
         } else {
-            val target = notes.find { it.id == selectedId } ?: notes.first()
+            val target = known.find { it.id == selectedId } ?: known.first()
             if (selectedId == null || (title.isEmpty() && body.isEmpty())) {
                 selectedId = target.id
                 title = target.title

@@ -69,6 +69,8 @@ fun DesktopWindowFrame(
     icon: ImageVector? = null,
     onFocus: () -> Unit,
     onMove: (Float, Float) -> Unit,
+    /** A title-bar drag starts at (x, y) dp from the window's top-left (a maximized window restores under it). */
+    onMoveStart: (Float, Float) -> Unit = { _, _ -> },
     onMoveEnd: () -> Unit,
     /** Resize drag: which edges move, and how far the pointer moved (dp). */
     onResize: (ResizeEdges, Float, Float) -> Unit,
@@ -159,7 +161,10 @@ fun DesktopWindowFrame(
                             }
                             .pointerInput(window.id) {
                                 detectDragGestures(
-                                    onDragStart = { onFocus() },
+                                    onDragStart = { start ->
+                                        onFocus()
+                                        onMoveStart(with(density) { start.x.toDp().value }, with(density) { start.y.toDp().value })
+                                    },
                                     onDragEnd = { onMoveEnd() },
                                     onDragCancel = { onMoveEnd() },
                                     onDrag = { change, dragAmount ->

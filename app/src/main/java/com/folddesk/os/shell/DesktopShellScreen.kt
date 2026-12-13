@@ -14,6 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -335,23 +337,16 @@ fun DesktopShellScreen(
         wallpaperBrushFor(preferences.wallpaperPreset)
     }
 
-    CompositionLocalProvider(LocalDensity provides scaledDensity) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                // Keep the top bar, desktop and taskbar clear of the status bar, display cutout, Samsung's
-                // taskbar / navigation bar and the keyboard. In immersive mode the system bars are hidden,
-                // these insets become zero, and FoldDesk uses the full screen.
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .onPreviewKeyEvent { keyEvent ->
+    // Desktop keyboard shortcuts. Used by the root's onPreviewKeyEvent, and by MainActivity when no element has
+    // keyboard focus (Compose only sends keys to a focused element, so without this they could get lost).
+    val shellKeys: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = shellKeys@{ keyEvent ->
                     // Alt+Tab: releasing Alt switches to the highlighted window, as on Windows.
                     if (keyEvent.type == KeyEventType.KeyUp && altTab != null &&
                         (keyEvent.key == Key.AltLeft || keyEvent.key == Key.AltRight)) {
                         viewModel.altTabCommit()
-                        return@onPreviewKeyEvent true
+                        return@shellKeys true
                     }
-                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (keyEvent.type != KeyEventType.KeyDown) return@shellKeys false
                     when {
                         keyEvent.isAltPressed && keyEvent.key == Key.Tab -> {
                             viewModel.altTabStep(backwards = keyEvent.isShiftPressed)
@@ -367,15 +362,35 @@ fun DesktopShellScreen(
                         keyEvent.isMetaPressed && keyEvent.key == Key.DirectionUp -> { viewModel.snapActiveWithKey(2); true }
                         keyEvent.isMetaPressed && keyEvent.key == Key.DirectionDown -> { viewModel.snapActiveWithKey(3); true }
                         keyEvent.key == Key.Escape -> {
+                            // Only take Escape when it closes something; otherwise the app in the window gets it.
+                            val anyOpen = altTab != null || snapAssist != null || showStartMenu || showNotifications ||
+                                showQuickSettings || showSearch || showDesktopContextMenu || showWorkspaceSwitcher ||
+                                showWindowOverview || showTaskView || showWidgets
                             viewModel.altTabCancel()
                             viewModel.dismissSnapAssist()
                             showStartMenu = false
                             showNotifications = false
+                            showQuickSettings = false
+                            showSearch = false
                             showDesktopContextMenu = false
                             showWorkspaceSwitcher = false
                             showWindowOverview = false
                             showTaskView = false
-                            true
+                            showWidgets = false
+                            anyOpen
+                        }
+                        // Windows shortcuts (checked against the ones above: no clashes).
+                        keyEvent.isAltPressed && keyEvent.key == Key.F4 -> {
+                            if (viewModel.activeWindowId() != null) { viewModel.closeActiveWindow(); true } else false
+                        }
+                        keyEvent.isMetaPressed && keyEvent.key == Key.D -> { viewModel.toggleShowDesktop(); true }
+                        keyEvent.isMetaPressed && keyEvent.key == Key.E -> { viewModel.openFolderApp(); true }
+                        keyEvent.isMetaPressed && keyEvent.key == Key.I -> { viewModel.openWindow(InternalAppType.SETTINGS); true }
+                        keyEvent.isMetaPressed && keyEvent.key == Key.A -> {
+                            showQuickSettings = !showQuickSettings; showNotifications = false; showStartMenu = false; true
+                        }
+                        keyEvent.isMetaPressed && keyEvent.key == Key.N -> {
+                            showNotifications = !showNotifications; showQuickSettings = false; showStartMenu = false; true
                         }
                         keyEvent.isCtrlPressed && keyEvent.key == Key.N -> {
                             viewModel.openWindow(InternalAppType.NOTES)
@@ -428,6 +443,19 @@ fun DesktopShellScreen(
                         else -> false
                     }
                 }
+    SideEffect { ShellKeyRouter.handler = shellKeys }
+    DisposableEffect(Unit) { onDispose { if (ShellKeyRouter.handler === shellKeys) ShellKeyRouter.handler = null } }
+
+    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                // Keep the top bar, desktop and taskbar clear of the status bar, display cutout, Samsung's
+                // taskbar / navigation bar and the keyboard. In immersive mode the system bars are hidden,
+                // these insets become zero, and FoldDesk uses the full screen.
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .onPreviewKeyEvent(shellKeys)
         ) {
             // Top Desktop Bar (hidden in the Windows 11 look: search, theme and full screen move to the
             // taskbar search pill, Settings and the desktop's long-press menu).
@@ -825,6 +853,7 @@ fun DesktopShellScreen(
                             isTouchMode = isTouchMode,
                             onFocus = { viewModel.focusWindow(win.id) },
                             onMove = { dx, dy -> viewModel.moveWindow(win.id, dx, dy) },
+                            onMoveStart = { gx, gy -> viewModel.beginMoveWindow(win.id, gx, gy) },
                             onMoveEnd = { viewModel.finishMoveWindow(win.id) },
                             onResize = { edges, dx, dy -> viewModel.resizeWindow(win.id, edges, dx, dy) },
                             onResizeEnd = { viewModel.finishResizeWindow(win.id) },

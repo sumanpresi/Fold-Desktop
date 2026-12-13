@@ -26,6 +26,16 @@ class MainActivity : ComponentActivity() {
     private val viewModel: FoldDeskViewModel by viewModels()
     private val foldableManager = FoldableScreenManager()
 
+    /**
+     * Desktop shortcuts when nothing on screen has keyboard focus (see ShellKeyRouter). Android calls these only
+     * for keys that no view, text field or the shell's own handler used, so apps still get their keys first.
+     */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean =
+        com.folddesk.os.shell.ShellKeyRouter.handle(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean =
+        com.folddesk.os.shell.ShellKeyRouter.handle(event) || super.onKeyUp(keyCode, event)
+
     private var pendingExportContent: String = ""
 
     private val folderTreeLauncher = registerForActivityResult(
