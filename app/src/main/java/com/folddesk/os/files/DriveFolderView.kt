@@ -1,5 +1,21 @@
 package com.folddesk.os.files
 
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
@@ -97,6 +113,10 @@ fun DriveFolderView(
     var busy by remember { mutableStateOf<String?>(null) }
     var search by remember(email) { mutableStateOf("") }
     var menuFor by remember { mutableStateOf<DriveFile?>(null) }
+    // Selection, as in the phone folders: click / Ctrl / Shift / check boxes, long-press for selection mode.
+    var selection by remember(email, folderId) { mutableStateOf(FileSelection.NONE) }
+    var tickMode by remember(email, folderId) { mutableStateOf(false) }
+    var propertiesFor by remember { mutableStateOf<List<DriveFile>?>(null) }
     var renameTarget by remember { mutableStateOf<DriveFile?>(null) }
     var renameText by remember { mutableStateOf("") }
     var newFolder by remember { mutableStateOf(false) }
@@ -183,51 +203,104 @@ fun DriveFolderView(
         busy = null
     }
 
-    @Composable
-    fun ItemMenu(f: DriveFile) {
-        DropdownMenu(expanded = menuFor == f, onDismissRequest = { menuFor = null }) {
-            DropdownMenuItem(text = { Text("Open") }, onClick = { menuFor = null; open(f) })
-            f.webViewLink?.let { link ->
-                DropdownMenuItem(text = { Text("Open in browser") }, onClick = {
-                    menuFor = null
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                })
-            }
-            HorizontalDivider()
-            val k = keyOf(f)
-            when {
-                offline.isSyncing(k) || syncs[k]?.running == true -> DropdownMenuItem(
-                    text = { Text("Stop making available offline") },
-                    leadingIcon = { Icon(Icons.Default.CloudOff, null) },
-                    onClick = { menuFor = null; offline.cancel(k) })
-                k in rootKeys -> {
-                    if (!offlineMode) DropdownMenuItem(text = { Text("Update offline copy") },
-                        leadingIcon = { Icon(Icons.Default.Refresh, null) },
-                        onClick = { menuFor = null; makeOffline(f) })
-                    DropdownMenuItem(
-                        text = { Text("Remove offline copy") },
-                        leadingIcon = { Icon(Icons.Default.CloudOff, null) },
-                        onClick = { menuFor = null; removeTarget = offline.root(k) })
+    val orderedIds by androidx.compose.runtime.rememberUpdatedState(items.orEmpty().map { it.id })
+    LaunchedEffect(items) { selection = selection.keepOnly(items.orEmpty().map { it.id }) }
+    fun toggle(id: String) {
+        selection = selection.tick(id)
+        if (tickMode && selection.keys.isEmpty()) tickMode = false
+    }
+    fun openInBrowser(link: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { onStatusMessage("No app could open the link.") }
+    }
+
+    /** Same rules as the phone folders (see ExplorerWindow.itemGestures). */
+    fun Modifier.itemGestures(f: DriveFile, isSel: Boolean): Modifier = this
+        .pointerInput(f.id, isSel) {
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (e.type != androidx.compose.ui.input.pointer.PointerEventType.Press) continue
+                    val ctrl = e.keyboardModifiers.isCtrlPressed
+                    val shift = e.keyboardModifiers.isShiftPressed
+                    if (e.buttons.isSecondaryPressed) {
+                        e.changes.forEach { it.consume() }
+                        if (!isSel) selection = FileSelection(setOf(f.id), f.id)
+                        menuFor = f
+                    } else if (ctrl || shift) {
+                        e.changes.forEach { it.consume() }
+                        selection = selection.click(f.id, orderedIds, ctrl = ctrl, shift = shift)
+                    }
                 }
-                k in offlineKeys -> DropdownMenuItem(
-                    text = { Text("Available offline with \"${offline.rootNameFor(k) ?: "a folder"}\"") },
-                    leadingIcon = { Icon(Icons.Default.CheckCircle, null, tint = OfflineGreen) },
-                    enabled = false, onClick = {})
-                !offlineMode -> DropdownMenuItem(
-                    text = { Text("Make available offline") },
-                    leadingIcon = { Icon(Icons.Default.CheckCircle, null, tint = OfflineGreen) },
-                    onClick = { menuFor = null; makeOffline(f) })
-            }
-            if (!offlineMode) {
-                HorizontalDivider()
-                DropdownMenuItem(text = { Text("Rename") }, onClick = { menuFor = null; renameTarget = f; renameText = f.name })
-                DropdownMenuItem(text = { Text("Move to ${client.trashName}") }, onClick = {
-                    menuFor = null
-                    act("Moving ${f.name} to Trash…") { client.trash(email, f.id) }
-                    onStatusMessage("Moved ${f.name} to ${client.trashName} (you can restore it from the website for a while).")
-                })
             }
         }
+        .combinedClickable(
+            onClick = {
+                when {
+                    tickMode -> toggle(f.id)
+                    isSel && selection.keys.size == 1 -> open(f)
+                    else -> selection = selection.click(f.id, orderedIds)
+                }
+            },
+            onDoubleClick = { if (tickMode) toggle(f.id) else open(f) },
+            onLongClick = {
+                if (!isSel) selection = if (tickMode) selection.tick(f.id) else FileSelection(setOf(f.id), f.id)
+                tickMode = true
+                menuFor = f
+            }
+        )
+
+    @Composable
+    fun ItemMenu(f: DriveFile) {
+        val isSel = f.id in selection.keys
+        val targets = if (isSel) items.orEmpty().filter { it.id in selection.keys }.ifEmpty { listOf(f) } else listOf(f)
+        val many = targets.size > 1
+        val links = targets.mapNotNull { t -> t.webViewLink?.let { t.name to it } }
+        val k = keyOf(f)
+        FileContextMenu(
+            expanded = menuFor == f,
+            onDismiss = { menuFor = null },
+            title = if (many) "${targets.size} items selected" else null,
+            quickActions = listOf(
+                MenuQuickAction(Icons.Default.DriveFileRenameOutline, "Rename", enabled = !many && !offlineMode) {
+                    renameTarget = f; renameText = f.name
+                },
+                MenuQuickAction(Icons.Default.Share, "Share link", enabled = links.isNotEmpty()) {
+                    val text = if (links.size == 1) links[0].second else links.joinToString("\n") { "${it.first}: ${it.second}" }
+                    if (!FileActions.shareText(context, links.singleOrNull()?.first ?: "${links.size} files", text))
+                        onStatusMessage("No app can receive the link.")
+                },
+                MenuQuickAction(Icons.Default.Delete, "Delete", enabled = !offlineMode) {
+                    val label = if (many) "${targets.size} items" else f.name
+                    act("Moving $label to ${client.trashName}…") { targets.forEach { client.trash(email, it.id) } }
+                    selection = FileSelection.NONE
+                    onStatusMessage("Moved $label to ${client.trashName} (you can restore it from the website for a while).")
+                }
+            ),
+            entries = buildList {
+                add(MenuEntry(if (f.isFolder) Icons.Default.FolderOpen else Icons.AutoMirrored.Filled.OpenInNew, "Open") { open(f) })
+                if (!many) f.webViewLink?.let { link -> add(MenuEntry(Icons.Default.Public, "Open in browser") { openInBrowser(link) }) }
+                if (!many) when {
+                    offline.isSyncing(k) || syncs[k]?.running == true ->
+                        add(MenuEntry(Icons.Default.CloudOff, "Stop making available offline", dividerBefore = true) { offline.cancel(k) })
+                    k in rootKeys -> {
+                        if (!offlineMode) add(MenuEntry(Icons.Default.Refresh, "Update offline copy", dividerBefore = true) { makeOffline(f) })
+                        add(MenuEntry(Icons.Default.CloudOff, "Remove offline copy", dividerBefore = offlineMode) { removeTarget = offline.root(k) })
+                    }
+                    k in offlineKeys -> add(MenuEntry(Icons.Default.CheckCircle,
+                        "Available offline with \"${offline.rootNameFor(k) ?: "a folder"}\"", enabled = false, dividerBefore = true) {})
+                    !offlineMode -> add(MenuEntry(Icons.Default.CheckCircle, "Make available offline", dividerBefore = true) { makeOffline(f) })
+                }
+                if (links.isNotEmpty()) add(MenuEntry(Icons.Default.Link, if (links.size == 1) "Copy link" else "Copy ${links.size} links", dividerBefore = true) {
+                    FileActions.copyText(context, "Link", if (links.size == 1) links[0].second else links.joinToString("\n") { it.second })
+                    onStatusMessage(if (links.size == 1) "Copied the link to ${links[0].first}." else "Copied ${links.size} links.")
+                })
+                add(MenuEntry(Icons.Default.SelectAll, "Select all", dividerBefore = links.isEmpty()) { selection = selection.selectAll(orderedIds) })
+                if (tickMode) add(MenuEntry(Icons.Default.Close, "Stop selecting") { tickMode = false; selection = FileSelection.NONE })
+                add(MenuEntry(Icons.Outlined.Info, "Properties", dividerBefore = true) { propertiesFor = targets })
+            },
+            showShortcuts = false
+        )
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -305,6 +378,15 @@ fun DriveFolderView(
                 }
             }
         }
+        // Selection mode (long-press): how many are selected, Select all, Done.
+        if (tickMode || selection.keys.size > 1) Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)).padding(start = 12.dp, end = 4.dp)
+        ) {
+            Text("${selection.keys.size} selected", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { selection = selection.selectAll(orderedIds) }) { Text("Select all") }
+            TextButton(onClick = { tickMode = false; selection = FileSelection.NONE }) { Text("Done") }
+        }
         busy?.let { Text(it, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 10.dp, top = 4.dp)); LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (offlineMode) Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -358,17 +440,25 @@ fun DriveFolderView(
                     val f = items!![idx]
                     val asItem = SafFileItem(Uri.EMPTY, f.name, f.isFolder, f.mimeType, f.sizeBytes, f.modifiedMillis)
                     val isOffline = keyOf(f) in offlineKeys
+                    val isSel = f.id in selection.keys
+                    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val hovered by hover.collectIsHoveredAsState()
                     Box {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.padding(4.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
                                 .alpha(if (offlineMode && !isOffline) 0.45f else 1f)
-                                .combinedClickable(onClick = { open(f) }, onLongClick = { menuFor = f })
+                                .hoverable(hover)
+                                .itemGestures(f, isSel)
                                 .padding(6.dp)
                         ) {
                             Box {
                                 FileGlyph(asItem, 64.dp)
                                 if (isOffline) OfflineBadge(Modifier.align(Alignment.BottomStart), 18.dp)
+                                FileSelectBox(visible = tickMode || isSel || hovered, checked = isSel, label = f.name,
+                                    onToggle = { toggle(f.id) }, modifier = Modifier.align(Alignment.TopStart))
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(f.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -381,14 +471,22 @@ fun DriveFolderView(
                 items(items!!, key = { it.id }) { f ->
                     val asItem = SafFileItem(Uri.EMPTY, f.name, f.isFolder, f.mimeType, f.sizeBytes, f.modifiedMillis)
                     val isOffline = keyOf(f) in offlineKeys
+                    val isSel = f.id in selection.keys
+                    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val hovered by hover.collectIsHoveredAsState()
                     Box {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
                                 .alpha(if (offlineMode && !isOffline) 0.45f else 1f)
-                                .combinedClickable(onClick = { open(f) }, onLongClick = { menuFor = f })
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .hoverable(hover)
+                                .itemGestures(f, isSel)
+                                .padding(start = 0.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
                         ) {
+                            FileSelectBox(visible = tickMode || isSel || hovered, checked = isSel, label = f.name, onToggle = { toggle(f.id) })
                             FileGlyph(asItem, 22.dp)
                             Spacer(Modifier.width(10.dp))
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -410,6 +508,27 @@ fun DriveFolderView(
         }
     }
 
+    propertiesFor?.let { targets ->
+        val one = targets.singleOrNull()
+        val files = targets.filter { !it.isFolder }
+        FilePropertiesDialog(
+            title = one?.name ?: "${targets.size} items",
+            lines = buildList {
+                add(PropertyLine("Type", when {
+                    one == null -> "${targets.size} items"
+                    one.isFolder -> "Folder"
+                    one.isGoogleDoc -> "Google file"
+                    else -> one.mimeType
+                }))
+                add(PropertyLine("Location", (listOf(client.serviceName, email) + segments.map { DrivePlaces.nameOf(it) }).joinToString(" › ")))
+                val bytes = files.filter { !it.isGoogleDoc }.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+                if (files.any { !it.isGoogleDoc }) add(PropertyLine("Size", ExplorerPolicy.formatSize(
+                    SafFileItem(Uri.EMPTY, "", false, "", bytes, 0L))))
+                if (one != null && one.modifiedMillis > 0) add(PropertyLine("Modified", ExplorerPolicy.formatDate(one.modifiedMillis)))
+            },
+            onDismiss = { propertiesFor = null }
+        )
+    }
     renameTarget?.let { t ->
         AlertDialog(
             onDismissRequest = { renameTarget = null },
