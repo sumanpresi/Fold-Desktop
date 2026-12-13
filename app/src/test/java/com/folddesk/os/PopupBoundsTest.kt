@@ -16,8 +16,8 @@ class PopupBoundsTest {
         val b = PopupBounds.default(desk)
         assertTrue(inside(b, desk))
         assertEquals(1320, b.width); assertEquals(1092, b.height)
-        assertEquals(desk.left + desk.width / 2, (b.left + b.right) / 2, 1)
-        assertEquals(desk.top + desk.height / 2, (b.top + b.bottom) / 2, 1)
+        assertTrue(kotlin.math.abs(desk.left + desk.width / 2 - (b.left + b.right) / 2) <= 1)
+        assertTrue(kotlin.math.abs(desk.top + desk.height / 2 - (b.top + b.bottom) / 2) <= 1)
     }
 
     @Test fun fillDesktopCoversTheDesktopButLeavesTheTaskbar() {
