@@ -12,6 +12,9 @@
     <!-- Recycle bin: list the phone's own Trash (photos, videos, music). Asked only when the user opens it. -->
     <!-- Storage page: per-app sizes. Only works after the person turns on "Usage access" for FoldDesk in Android's settings. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <!-- "Show Start and taskbar menus above pop-up apps" (Settings > Taskbar). Off until the person turns on
+         "Display over other apps" in Android settings; used only while Start or a taskbar panel is open. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />

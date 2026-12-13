@@ -950,14 +950,15 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
      * and apps can't change that. The first time a FoldDesk window opens while FoldDesk has opened pop-ups, say
      * so once, with what to do, so it doesn't look like a FoldDesk bug.
      */
-    private fun explainPopupsStayOnTopOnce() {
+    fun explainPopupsStayOnTopOnce() {
         if (_popupApps.value.isEmpty()) return
         val prefs = getApplication<Application>().getSharedPreferences("tips", android.content.Context.MODE_PRIVATE)
-        if (prefs.getBoolean("popups_on_top", false)) return
-        prefs.edit().putBoolean("popups_on_top", true).apply()
+        if (prefs.getBoolean("popups_on_top_v2", false)) return
+        prefs.edit().putBoolean("popups_on_top_v2", true).apply()
         pushNotification("Android keeps pop-up apps (like Spotify or Calculator) above FoldDesk's own windows, and apps " +
             "can't change that. To see a FoldDesk window behind one, tap – on the pop-up's title bar: it shrinks to a " +
-            "small icon you can tap to bring it back.")
+            "small icon you can tap to bring it back. To show Start and taskbar menus above pop-ups, turn on " +
+            "Settings › Taskbar › Show Start and taskbar menus above pop-up apps.")
     }
 
     fun focusPopupApp(pkg: String) {

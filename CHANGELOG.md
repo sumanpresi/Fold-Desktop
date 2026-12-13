@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.14 — taskbar shows the apps that fit; menus above pop-up apps
+- **Pinned apps use the taskbar's real free space.** They used to get a fixed share of the screen width, so apps went into "^ More" while the taskbar still had empty room. Now "^" appears only when they really don't fit.
+- **New: Settings › Taskbar › Show Start and taskbar menus above pop-up apps.** Android keeps pop-up apps (Calculator, Spotify…) above FoldDesk, so the Start menu, the "^" apps panel, notifications and Quick settings could open behind them. Turn on Android's "Display over other apps" for FoldDesk (the button in Settings opens the right page) and these open on top. FoldDesk uses it only while one of them is open and only over its desktop area; turn it off any time. Without it, everything works as before.
+
 ## 1.20.13 — File Explorer titles; pop-up windows explained
 - **File Explorer's title shows the folder it's in** (Documents, Imobile, Recycle Bin, a Google Drive folder…), as on Windows. It used to stay "This PC" whatever folder was open.
 - Android always keeps **pop-up apps** (Spotify, Calculator…) above full-screen apps, FoldDesk included; no app can change that. The first time you open a FoldDesk window while a pop-up is open, FoldDesk now explains this once and how to tuck the pop-up away (tap – on its title bar).

@@ -181,6 +181,18 @@ fun DesktopShellScreen(
 ) {
     val context = LocalContext.current
     val rootView = androidx.compose.ui.platform.LocalView.current
+    // "Show menus above pop-up apps": allowed when Android's "Display over other apps" is on for FoldDesk.
+    // Re-checked every time FoldDesk comes back to the front (the person may have just changed it).
+    var aboveAppsAllowed by remember { mutableStateOf(AboveApps.allowed(context)) }
+    var deskOnScreen by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) aboveAppsAllowed = AboveApps.allowed(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     val baseDensity = LocalDensity.current
     val systemIsDark = isSystemInDarkTheme()
     val preferences by viewModel.preferences.collectAsState()
@@ -449,7 +461,10 @@ fun DesktopShellScreen(
     SideEffect { ShellKeyRouter.handler = shellKeys }
     DisposableEffect(Unit) { onDispose { if (ShellKeyRouter.handler === shellKeys) ShellKeyRouter.handler = null } }
 
-    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+    CompositionLocalProvider(
+        LocalDensity provides scaledDensity,
+        LocalAboveApps provides AboveAppsState(aboveAppsAllowed, deskOnScreen)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -563,6 +578,8 @@ fun DesktopShellScreen(
                         val l = onScreen[0] + origin.x.toInt()
                         val t = onScreen[1] + origin.y.toInt()
                         viewModel.setDeskScreenArea(l, t, l + coords.size.width, t + coords.size.height)
+                        val r = androidx.compose.ui.unit.IntRect(l, t, l + coords.size.width, t + coords.size.height)
+                        if (deskOnScreen != r) deskOnScreen = r
                     }
             ) {
                 val deskW = maxWidth.value
@@ -1040,7 +1057,7 @@ fun DesktopShellScreen(
                 }
 
                 // Adaptive Start Menu Overlay (Unified Search + IME-safe)
-                if (showStartMenu) {
+                if (showStartMenu) AboveAppsOrInline(onDismiss = { showStartMenu = false }) {
                     // Tap outside Start to close it, like Windows.
                     Box(Modifier.fillMaxSize().zIndex(OVERLAY_Z + 1f).clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -1261,7 +1278,7 @@ fun DesktopShellScreen(
                 // above the taskbar and inside the system bars, display cutout and keyboard (also in right-to-left
                 // languages, as requested). A transparent layer behind it closes it on an outside tap; the taskbar
                 // stays usable, so the bell closes it too. Back and Escape close it as well.
-                if (showNotifications) {
+                if (showNotifications) AboveAppsOrInline(onDismiss = { showNotifications = false }) {
                     androidx.activity.compose.BackHandler { showNotifications = false }
                     Box(
                         Modifier
@@ -1291,7 +1308,11 @@ fun DesktopShellScreen(
                 }
 
                 // Quick settings (Wi-Fi, volume, brightness...), opened from the tray icons
-                if (showQuickSettings) {
+                if (showQuickSettings) AboveAppsOrInline(onDismiss = { showQuickSettings = false }) {
+                    if (LocalAboveApps.current.enabled) Box(Modifier.fillMaxSize().clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null, onClickLabel = "Close quick settings"
+                    ) { showQuickSettings = false })
                     Surface(
                         tonalElevation = 12.dp,
                         shape = RoundedCornerShape(14.dp),
@@ -1375,6 +1396,7 @@ fun DesktopShellScreen(
                         showStartMenu = false
                     },
                     onToggleStartMenu = {
+                        if (!showStartMenu && !aboveAppsAllowed) viewModel.explainPopupsStayOnTopOnce()
                         showStartMenu = !showStartMenu
                         showNotifications = false
                     },

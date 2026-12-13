@@ -1,5 +1,8 @@
 package com.folddesk.os.taskbar
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.Search
@@ -101,6 +104,17 @@ data class TaskbarGroupItem(
  * Prevents taskbar overflow when 6+ windows are open or on narrow cover screens.
  */
 object TaskbarLayoutPolicy {
+    /**
+     * How many pinned/running app icons to show in [widthDp]; the rest go in "^ More". When not all fit, one slot
+     * is kept for the "^" button. Always at least one icon.
+     */
+    fun visibleAppCount(widthDp: Float, slotDp: Float, gapDp: Float, total: Int): Int {
+        if (total <= 0) return 0
+        val w = if (widthDp.isFinite()) widthDp.coerceAtLeast(0f) else 0f
+        val fit = ((w + gapDp) / (slotDp + gapDp)).toInt().coerceAtLeast(1)
+        return if (total <= fit) total else (fit - 1).coerceAtLeast(1)
+    }
+
     fun shouldGroupWindows(windowCount: Int, availableWidthDp: Float): Boolean {
         return (availableWidthDp < 540f && windowCount > 3) ||
             (availableWidthDp < 780f && windowCount >= 6) ||
@@ -357,18 +371,21 @@ Surface(
             // Pinned and open apps. Each icon is a large target (44dp with a finger, 38dp with a mouse).
             // When more are pinned than fit, the rest go in a "More apps" pop-up instead of a hidden scroll.
             if ((pinnedApps.isNotEmpty() || unpinnedRunning.isNotEmpty()) && !pinDropHover) {
-                val slot = if (isTouchMode) 44.dp else 38.dp
-                val gap = if (compact) 2.dp else 4.dp
-                val maxRowWidth = (availableWidthDp * when {
-                    // Weather + Search pill + clock also need room in the Windows 11 look.
+                // Room for pinned apps: the space the taskbar really has left (measured), not a fixed share of the
+                // screen width. Before, a fixed 34 % on the Windows 11 look sent apps into "^ More" while the
+                // taskbar still had empty space. A centred taskbar keeps the share-based width.
+                val shareWidth = (availableWidthDp * when {
                     win11Look && compact -> if (windows.isEmpty()) 0.30f else 0.22f
                     win11Look -> if (windows.isEmpty()) 0.34f else 0.26f
                     windows.isEmpty() -> 0.62f
                     else -> 0.45f
                 }).dp
+                @Composable
+                fun PinnedApps(maxRowWidth: androidx.compose.ui.unit.Dp) {
+                val slot = if (isTouchMode) 44.dp else 38.dp
+                val gap = if (compact) 2.dp else 4.dp
                 val allApps = pinnedApps + unpinnedRunning
-                val fitCount = ((maxRowWidth.value + gap.value) / (slot.value + gap.value)).toInt().coerceAtLeast(1)
-                val visibleCount = if (allApps.size <= fitCount) allApps.size else (fitCount - 1).coerceAtLeast(1)
+                val visibleCount = TaskbarLayoutPolicy.visibleAppCount(maxRowWidth.value, slot.value, gap.value, allApps.size)
                 val overflow = allApps.drop(visibleCount)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(gap),
@@ -405,12 +422,22 @@ Surface(
                         )
                     }
                 }
+                }
+                if (centered) PinnedApps(shareWidth)
+                else androidx.compose.foundation.layout.BoxWithConstraints(
+                    // With open windows, pinned apps and window buttons share the free space; without, apps get all of it.
+                    if (windows.isEmpty()) Modifier.weight(1f) else Modifier.weight(1f, fill = false),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    // When window buttons share the row, the apps may use half the free space, or more if few apps are pinned.
+                    PinnedApps(maxWidth)
+                }
                 if (windows.isNotEmpty()) VerticalDivider(modifier = Modifier.height(28.dp).padding(horizontal = 2.dp))
             }
 
             // Running windows: icon + title chips; scrolls, and groups at 6+ windows.
             Row(
-                modifier = (if (centered || pinDropHover) Modifier.widthIn(max = (availableWidthDp * (if (compact) 0.22f else 0.4f)).dp) else Modifier.weight(1f))
+                modifier = (if (centered || pinDropHover) Modifier.widthIn(max = (availableWidthDp * (if (compact) 0.22f else 0.4f)).dp) else if (windows.isEmpty()) Modifier else Modifier.weight(1f))
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -716,11 +743,17 @@ private fun MoreAppsButton(
     onLaunch: (AppRef) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
+    var buttonScreenX by remember { mutableStateOf(0) }
+    val hostView = androidx.compose.ui.platform.LocalView.current
     Box {
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = if (open) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
             modifier = Modifier
+                .onGloballyPositioned { c ->
+                    val loc = IntArray(2).also { hostView.getLocationOnScreen(it) }
+                    buttonScreenX = loc[0] + c.positionInWindow().x.toInt()
+                }
                 .size(size)
                 .semantics { contentDescription = "More apps (${apps.size})" }
                 .clickable { open = !open }
@@ -732,43 +765,30 @@ private fun MoreAppsButton(
                 }
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text(
-                "More apps",
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-            )
-            apps.chunked(4).forEach { rowApps ->
-                Row(Modifier.padding(horizontal = 8.dp)) {
-                    rowApps.forEach { ref ->
-                        val label = taskbarLabelOf(ref, installedApps)
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .width(78.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .semantics { contentDescription = "Pinned: $label" }
-                                .clickable { open = false; onLaunch(ref) }
-                                .padding(vertical = 8.dp, horizontal = 4.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.BottomCenter) {
-                                AppRefIcon(ref, installedApps, 34.dp)
-                                if (ref.key in runningKeys) {
-                                    Box(
-                                        Modifier
-                                            .offset(y = 5.dp)
-                                            .size(width = 10.dp, height = 3.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(MaterialTheme.colorScheme.primary)
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        }
+        val above = com.folddesk.os.shell.LocalAboveApps.current
+        val desk = above.deskOnScreen
+        if (open && above.enabled && desk != null) {
+            // Above pop-up apps (see AboveAppsLayer): the panel opens just above this button.
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val startDp = with(density) { (buttonScreenX - desk.left).coerceAtLeast(0).toDp() }
+            com.folddesk.os.shell.AboveAppsWindow(desk, onDismiss = { open = false }) {
+                Box(Modifier.fillMaxSize().clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null, onClickLabel = "Close more apps"
+                ) { open = false })
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    tonalElevation = 8.dp,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = startDp, bottom = 8.dp, end = 8.dp)
+                ) {
+                    Box(Modifier.padding(vertical = 6.dp)) {
+                        MoreAppsGrid(apps, installedApps, runningKeys) { ref -> open = false; onLaunch(ref) }
                     }
                 }
             }
+        } else DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            MoreAppsGrid(apps, installedApps, runningKeys) { ref -> open = false; onLaunch(ref) }
         }
     }
 }
@@ -838,4 +858,47 @@ private fun SearchPill(compact: Boolean, onClick: () -> Unit) {
             )
         }
     }
+}
+
+/** The apps in the "^ More apps" panel: a header and rows of 4. */
+@Composable
+private fun MoreAppsGrid(apps: List<AppRef>, installedApps: List<InstalledAppInfo>, runningKeys: Set<String>, onPick: (AppRef) -> Unit) {
+    Column {
+            Text(
+                "More apps",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+            )
+            apps.chunked(4).forEach { rowApps ->
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    rowApps.forEach { ref ->
+                        val label = taskbarLabelOf(ref, installedApps)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .width(78.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .semantics { contentDescription = "Pinned: $label" }
+                                .clickable { onPick(ref) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.BottomCenter) {
+                                AppRefIcon(ref, installedApps, 34.dp)
+                                if (ref.key in runningKeys) {
+                                    Box(
+                                        Modifier
+                                            .offset(y = 5.dp)
+                                            .size(width = 10.dp, height = 3.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                }
+            }
+            }
 }
