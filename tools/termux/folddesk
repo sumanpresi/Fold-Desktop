@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+# folddesk: build, approve, download and install FoldDesk from your phone (Termux).
+#
+# The APK is still compiled and signed by GitHub Actions. Your private signing key stays in the protected
+# "release" environment and never comes to the phone. This script only uses your own GitHub sign-in (gh) to:
+#   1. start the official build on main,
+#   2. let YOU approve the protected release step (you are its required reviewer),
+#   3. download the signed APK, check its SHA-256 and that it is signed with FoldDesk's private key,
+#   4. open Android's installer.
+#
+# Commands:
+#   folddesk build        Build and publish a signed release from main, then download and install it.
+#   folddesk qa           Signed test APK (artifact only, no Release; artifacts on a public repo aren't private).
+#   folddesk approve      Approve a build that is waiting at the release gate.
+#   folddesk get [TAG]    Download, check and install the latest release (or TAG, e.g. v1.20.5-build128).
+#   folddesk status       Show the latest builds and the latest release.
+#   folddesk self-update  Get the newest version of this script.
+#   folddesk help
+
+set -euo pipefail
+
+REPO="${FOLDDESK_REPO:-sumanpresi/Fold-Desktop}"
+WORKFLOW="build-apk.yml"
+# SHA-256 of FoldDesk's private release signing certificate (public information, not a secret).
+EXPECTED_CERT="9d1b92f4ccc568f13cb8400bdb01510e754507d0fe3c14af1f45476426b55d16"
+POLL=15
+
+say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+ok()   { printf '\033[1;32m OK\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m !!\033[0m %s\n' "$*"; }
+die()  { printf '\033[1;31mERR\033[0m %s\n' "$*" >&2; exit 1; }
+
+need() {
+  command -v gh >/dev/null 2>&1 || die "GitHub CLI missing. Run: pkg install -y gh"
+  command -v jq >/dev/null 2>&1 || die "jq missing. Run: pkg install -y jq"
+  gh api user --jq .login >/dev/null 2>&1 || die "Not signed in to GitHub. Run: gh auth login   (choose GitHub.com, HTTPS, browser)"
+}
+
+save_dir() {
+  if [ -d "$HOME/storage/downloads" ]; then echo "$HOME/storage/downloads/FoldDesk"
+  else echo "$HOME/folddesk-apks"; fi
+}
+
+# Newest run of the workflow for the given event created at or after $2 (ISO time). Prints the run id.
+find_run() {
+  local event="$1" since="$2" id=""
+  for _ in $(seq 1 40); do
+    id=$(gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?branch=main&event=$event&per_page=5" \
+      --jq "[.workflow_runs[] | select(.created_at >= \"$since\")][0].id // empty" 2>/dev/null || true)
+    [ -n "$id" ] && { echo "$id"; return 0; }
+    sleep 3
+  done
+  return 1
+}
+
+job_state() { # run id, job name -> "status conclusion"
+  gh api "repos/$REPO/actions/runs/$1/jobs" --jq ".jobs[] | select(.name==\"$2\") | \"\(.status) \(.conclusion)\""
+}
+
+approve_run() { # run id
+  local run="$1" env_id can
+  env_id=$(gh api "repos/$REPO/actions/runs/$run/pending_deployments" --jq '.[] | select(.environment.name=="release") | .environment.id' 2>/dev/null || true)
+  [ -n "$env_id" ] || return 1
+  can=$(gh api "repos/$REPO/actions/runs/$run/pending_deployments" --jq '.[0].current_user_can_approve')
+  [ "$can" = "true" ] || die "This GitHub account can't approve the release gate. Approve it on github.com instead."
+  local sha msg
+  sha=$(gh api "repos/$REPO/actions/runs/$run" --jq '.head_sha[0:7]')
+  msg=$(gh api "repos/$REPO/commits/$sha" --jq '.commit.message | split("\n")[0]')
+  echo
+  say "Build $run is waiting for your approval to sign with the private key."
+  echo "    Commit $sha: $msg"
+  read -r -p "    Approve and sign it? [y/N] " ans
+  case "$ans" in y|Y|yes|YES) ;; *) die "Not approved. Nothing was signed." ;; esac
+  gh api -X POST "repos/$REPO/actions/runs/$run/pending_deployments" \
+    -F "environment_ids[]=$env_id" -f state=approved -f comment="Approved from phone (folddesk script)" >/dev/null
+  ok "Approved."
+}
+
+wait_job() { # run id, job name; approves when the gate is reached
+  local run="$1" job="$2" st approved=no
+  say "Waiting for GitHub to build and test (about 5-8 minutes)…"
+  while :; do
+    st=$(job_state "$run" "$job" || echo "unknown null")
+    case "$st" in
+      "completed success") ok "$job finished."; return 0 ;;
+      completed*) die "$job ended: ${st#completed }. See https://github.com/$REPO/actions/runs/$run" ;;
+      waiting*) if [ "$approved" = no ]; then approve_run "$run" && approved=yes; fi ;;
+    esac
+    # verify failing stops the whole run early.
+    case "$(job_state "$run" verify || true)" in
+      "completed failure"|"completed cancelled") die "Tests or lint failed. See https://github.com/$REPO/actions/runs/$run" ;;
+    esac
+    printf '.'; sleep "$POLL"
+  done
+}
+
+# Reads the signing certificate's SHA-256 straight from the APK's v2/v3 signature block (Python standard library).
+signer_sha256() { # apk
+  python3 -I - "$1" <<'PY'
+"""Prints the SHA-256 of the first signing certificate in an APK's v2/v3 signature block. Standard library only."""
+import hashlib, struct, sys
+
+def u32(b, o): return struct.unpack_from("<I", b, o)[0]
+def u64(b, o): return struct.unpack_from("<Q", b, o)[0]
+
+def seq(b):
+    """Length-prefixed (uint32) items."""
+    o, out = 0, []
+    while o + 4 <= len(b):
+        n = u32(b, o); out.append(b[o + 4:o + 4 + n]); o += 4 + n
+    return out
+
+def first_cert(path):
+    data = open(path, "rb").read()
+    eocd = data.rfind(b"PK\x05\x06")
+    if eocd < 0: raise ValueError("not a zip")
+    cd = u32(data, eocd + 16)
+    if data[cd - 16:cd] != b"APK Sig Block 42": raise ValueError("no v2/v3 signature block")
+    size = u64(data, cd - 24)
+    start = cd - size - 8
+    pairs, o = data[start + 8:cd - 24], 0
+    blocks = {}
+    while o + 12 <= len(pairs):
+        n = u64(pairs, o); pid = u32(pairs, o + 8)
+        blocks[pid] = pairs[o + 12:o + 8 + n]; o += 8 + n
+    for pid in (0xF05368C0, 0x7109871A):  # v3, then v2
+        if pid in blocks:
+            signer = seq(seq(blocks[pid])[0])[0]
+            signed = seq(signer)[0]
+            certs = seq(seq(signed)[1])
+            return certs[0]
+    raise ValueError("no v2/v3 signer")
+
+if __name__ == "__main__":
+    try:
+        print(hashlib.sha256(first_cert(sys.argv[1])).hexdigest())
+    except Exception as e:
+        print("error: %s" % e, file=sys.stderr); sys.exit(1)
+PY
+}
+
+check_signer() { # apk
+  if ! command -v python3 >/dev/null 2>&1; then
+    warn "python not installed, so the signer wasn't checked here (Android still refuses an update signed with another key)."
+    warn "For the extra check: pkg install -y python"
+    return 0
+  fi
+  local got
+  got=$(signer_sha256 "$1") || { rm -f "$1"; die "Couldn't read the APK's signature. File deleted. Do NOT install it."; }
+  [ "$got" = "$EXPECTED_CERT" ] || { rm -f "$1"; die "Signed with a different key ($got). File deleted. Do NOT install it."; }
+  ok "Signed with FoldDesk's private key ($EXPECTED_CERT)."
+}
+
+install_apk() { # apk
+  if command -v termux-open >/dev/null 2>&1; then
+    say "Opening Android's installer… tap Update."
+    termux-open "$1" || warn "Couldn't open the installer. Open $1 from My Files."
+  else
+    warn "Open $1 from My Files to install."
+  fi
+}
+
+cmd_get() { # [tag]
+  need
+  local tag="${1:-}" json dir apk want got
+  if [ -n "$tag" ]; then json=$(gh api "repos/$REPO/releases/tags/$tag")
+  else json=$(gh api "repos/$REPO/releases/latest")
+  fi
+  tag=$(echo "$json" | jq -r '.tag_name')
+  dir="$(save_dir)"; mkdir -p "$dir"
+  say "Downloading $tag…"
+  local apk_id sum_id apk_name
+  apk_id=$(echo "$json" | jq -r '[.assets[] | select(.name|endswith(".apk"))][0].id')
+  sum_id=$(echo "$json" | jq -r '[.assets[] | select(.name|endswith(".apk.sha256"))][0].id')
+  apk_name=$(echo "$json" | jq -r '[.assets[] | select(.name|endswith(".apk"))][0].name')
+  [ -n "$apk_id" ] && [ "$apk_id" != "null" ] || die "$tag has no APK."
+  apk="$dir/$apk_name"
+  gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$apk_id" > "$apk"
+  [ -n "$sum_id" ] && [ "$sum_id" != "null" ] || die "$tag has no SHA-256 file, so it can't be checked."
+  want=$(gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$sum_id" | awk '{print $1}')
+  got=$(sha256sum "$apk" | awk '{print $1}')
+  [ "$want" = "$got" ] || { rm -f "$apk"; die "SHA-256 mismatch, file deleted. Try again."; }
+  ok "SHA-256 $got matches the release."
+  check_signer "$apk"
+  ok "Saved: $apk"
+  install_apk "$apk"
+}
+
+cmd_build() { # mode
+  need
+  local mode="$1" since run
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  say "Starting a signed $mode build of main…"
+  gh workflow run "$WORKFLOW" -R "$REPO" --ref main -f mode="$mode" >/dev/null
+  run=$(find_run workflow_dispatch "$since") || die "Started, but couldn't find the run. Check https://github.com/$REPO/actions"
+  ok "Build $run started: https://github.com/$REPO/actions/runs/$run"
+  if [ "$mode" = release ]; then
+    wait_job "$run" release; echo
+    local sha tag
+    sha=$(gh api "repos/$REPO/actions/runs/$run" --jq '.head_sha')
+    tag=$(gh api "repos/$REPO/releases?per_page=10" --jq "[.[] | select(.target_commitish==\"$sha\")][0].tag_name // empty")
+    cmd_get "$tag"
+  else
+    wait_job "$run" signed-qa; echo
+    ok "Signed QA APK is ready as an artifact (kept 7 days):"
+    echo "    https://github.com/$REPO/actions/runs/$run"
+    warn "Artifacts on a public repository can be downloaded by others. Use them for testing only."
+  fi
+}
+
+cmd_approve() {
+  need
+  local run
+  run=$(gh api "repos/$REPO/actions/runs?status=waiting&per_page=5" --jq '.workflow_runs[0].id // empty')
+  [ -n "$run" ] || { ok "Nothing is waiting for approval."; return 0; }
+  approve_run "$run" || die "Run $run isn't waiting at the release gate."
+  echo "    Watch it: https://github.com/$REPO/actions/runs/$run   Then: folddesk get"
+}
+
+cmd_status() {
+  need
+  say "Latest builds:"
+  gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?per_page=5" \
+    --jq '.workflow_runs[] | "    \(.id)  \(.event)  \(.head_branch)  \(.status) \(.conclusion // "")  \(.created_at)"'
+  say "Latest release:"
+  gh api "repos/$REPO/releases/latest" --jq '"    \(.tag_name)  \(.published_at)"'
+}
+
+cmd_self_update() {
+  local tmp target
+  target="$(command -v folddesk || echo "$0")"
+  tmp=$(mktemp)
+  gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/tools/termux/folddesk?ref=main" > "$tmp" \
+    || die "Couldn't download the script."
+  head -1 "$tmp" | grep -q bash || { rm -f "$tmp"; die "Download didn't look like the script; kept the old one."; }
+  chmod +x "$tmp" && mv "$tmp" "$target"
+  ok "Updated $target"
+}
+
+case "${1:-help}" in
+  build|release) cmd_build release ;;
+  qa)            cmd_build qa ;;
+  approve)       cmd_approve ;;
+  get|install)   shift; cmd_get "${1:-}" ;;
+  status)        cmd_status ;;
+  self-update)   need; cmd_self_update ;;
+  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

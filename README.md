@@ -30,6 +30,32 @@ Moving from a shared-key build (1.20.0 and older) to a private-key build needs a
 ## Signed QA build (test before releasing)
 To test a signed build (for example an upgrade over the installed release) without publishing anything: open **Actions → Build, test & release FoldDesk OS → Run workflow**, choose branch `main` and mode **qa**, then approve the `release` environment when asked. The `signed-qa` job builds and verifies the APK exactly like a release and uploads `FoldDeskOS-<version>-QA-build<N>.apk` and its `.sha256` as the run artifact **FoldDeskOS-<version>-signed-QA** (kept 7 days). It has a read-only token and creates no Release, tag or pre-release, so the in-app updater never sees it. **Not private:** this repository is public, so its workflow artifacts, including the signed QA APK, can be downloaded by any signed-in GitHub user while they exist. The artifact contains only the signed APK and its SHA-256, never the key or passwords.
 
+## Build and install from the phone (Termux)
+Everything can be done from the Galaxy Z Fold in Termux; no computer needed. GitHub still compiles, tests and signs
+the APK, so the private signing key never leaves the protected `release` environment. The `folddesk` script uses your
+own GitHub sign-in to start the build, lets **you** approve the signing step, then downloads the APK, checks its
+SHA-256 and that it is signed with FoldDesk's private key, and opens Android's installer.
+
+One-time setup in Termux:
+```
+pkg install -y gh jq python && gh auth login
+curl -fsSL -o $PREFIX/bin/folddesk https://raw.githubusercontent.com/sumanpresi/Fold-Desktop/main/tools/termux/folddesk && chmod +x $PREFIX/bin/folddesk
+termux-setup-storage
+```
+(`termux-setup-storage` is optional: it saves APKs to Download/FoldDesk instead of Termux's own folder. The first
+install asks you to allow Termux to install apps.)
+
+| Command | What it does |
+|---|---|
+| `folddesk build` | Builds main, asks you to approve signing, publishes the release, downloads, checks and installs it |
+| `folddesk get` | Downloads, checks and installs the latest release (`folddesk get v1.20.5-build128` for a specific one) |
+| `folddesk approve` | Approves a build that is waiting at the release gate |
+| `folddesk qa` | Signed test APK as a 7-day workflow artifact (no Release; public-repo artifacts are not private) |
+| `folddesk status` | Latest builds and release |
+| `folddesk self-update` | Gets the newest version of the script |
+
+Changes to the script or documents alone don't start a new app release.
+
 ## Build via GitHub Actions
 Every push to `main` and every pull request runs **verify**; a test, lint or build failure stops the run. Run summaries show the test and lint counts; main runs also attach test results, lint reports and UI screenshots to the `ci-screenshots` pre-release.
 
