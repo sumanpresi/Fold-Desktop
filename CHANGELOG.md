@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.10 — desktop reliability (Phase 1)
+- **Dragging a maximized window** restores it to its normal size under your finger or pointer, as on Windows. It used to jump back to where it was before it was maximized.
+- **Keyboard shortcuts work without first tapping a text field.** Android only sends keys to a focused element; FoldDesk now catches the shortcuts no element used.
+- **Escape** is left for the app in the window when there is nothing for the desktop to close (it was always taken). It now also closes Quick settings, Search and Widgets.
+- New Windows shortcuts: **Alt+F4** closes the active window, **Win+D** shows the desktop (again brings the windows back), **Win+E** File Explorer, **Win+I** Settings, **Win+A** Quick settings, **Win+N** notifications. Android or One UI may keep some Win-key combinations for itself.
+
 ## 1.20.9 — notification center at the bottom right, apps reopen at their last size
 - Tapping the bell (or the clock) opens FoldDesk's notification center **above the bottom-right corner of the taskbar**, like Windows. It stays on screen on the cover screen, the unfolded screen, in portrait and landscape and in resized windows; long lists scroll. It stays at the physical bottom right in right-to-left languages too.
 - Close it with the bell, the ✕, **Back**, **Escape**, or a tap outside it.

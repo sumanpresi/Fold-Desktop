@@ -640,6 +640,33 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         return _windows.value.map { if (it.pageIndex != 0) it.copy(pageIndex = 0) else it }
     }
 
+    /** Title-bar drag started: a maximized window restores to its normal size under the pointer. */
+    fun beginMoveWindow(id: String, grabXDp: Float, grabYDp: Float) {
+        val win = _windows.value.find { it.id == id } ?: return
+        if (!win.isMaximized) return
+        val (w, h) = _deskSizeDp.value
+        val base = leaveTiledModeForManualEdit()
+        updateWindowsWithLifecycle(windowEngine.restoreForDrag(base, id, grabXDp, grabYDp, w, h), targetPage = 0)
+    }
+
+    /**
+     * Win+D: minimize every window on this desktop page; pressing it again (with nothing reopened in between)
+     * brings them back in the same stacking order, as on Windows.
+     */
+    fun toggleShowDesktop() {
+        val page = _activePage.value
+        val visible = _windows.value.filter { !it.isMinimized && it.pageIndex == page }
+        val saved = shownDesktopFrom
+        if (visible.isEmpty() && saved != null) {
+            shownDesktopFrom = null
+            saved.forEach { id -> if (_windows.value.any { it.id == id && it.isMinimized }) focusWindow(id) }
+        } else if (visible.isNotEmpty()) {
+            shownDesktopFrom = visible.sortedBy { it.zIndex }.map { it.id }
+            visible.forEach { minimizeWindow(it.id) }
+        }
+    }
+    private var shownDesktopFrom: List<String>? = null
+
     fun moveWindow(id: String, dxDp: Float, dyDp: Float) {
         val (w, h) = _deskSizeDp.value
         val base = leaveTiledModeForManualEdit()

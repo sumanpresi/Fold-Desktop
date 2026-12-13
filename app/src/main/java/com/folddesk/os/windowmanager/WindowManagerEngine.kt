@@ -401,6 +401,48 @@ class WindowManagerEngine(
         }
     }
 
+    /**
+     * Start of a title-bar drag on a MAXIMIZED window: restore it to its normal size UNDER the pointer, as Windows
+     * does. Before, the first drag step restored it at its old position, so it jumped away from the finger.
+     * [grabXDp]/[grabYDp] are where the pointer pressed, relative to the window's top-left. The point under the
+     * pointer keeps the same relative position across the title bar. Other windows, and windows that aren't
+     * maximized, are returned unchanged.
+     */
+    fun restoreForDrag(
+        windows: List<DesktopWindow>,
+        id: String,
+        grabXDp: Float,
+        grabYDp: Float,
+        deskWidthDp: Float,
+        deskHeightDp: Float
+    ): List<DesktopWindow> {
+        val safeW = deskWidthDp.coerceAtLeast(1f)
+        val safeH = deskHeightDp.coerceAtLeast(1f)
+        val eMinW = effectiveMinW(safeW)
+        val eMinH = effectiveMinH(safeH)
+        return windows.map { w ->
+            if (w.id != id || !w.isMaximized) w
+            else {
+                val base = w.restoreRect ?: WindowRectDp(0f, 0f, safeW * 0.72f, safeH * 0.72f)
+                val newW = base.width.coerceIn(eMinW, safeW)
+                val newH = base.height.coerceIn(eMinH, safeH)
+                val gx = (if (grabXDp.isFinite()) grabXDp else 0f).coerceIn(0f, w.rect.width.coerceAtLeast(1f))
+                val gy = (if (grabYDp.isFinite()) grabYDp else 0f).coerceAtLeast(0f)
+                val fraction = gx / w.rect.width.coerceAtLeast(1f)
+                val pointerX = w.rect.x + gx
+                val newX = (pointerX - fraction * newW).coerceIn(0f, max(0f, safeW - newW))
+                // Keep the pressed point inside the title bar: same distance from the top, at most the window's height.
+                val newY = (w.rect.y + gy - gy.coerceAtMost(newH)).coerceIn(0f, max(0f, safeH - newH))
+                w.copy(
+                    rect = WindowRectDp(newX, newY, newW, newH),
+                    isMaximized = false,
+                    restoreRect = null,
+                    pageIndex = 0
+                )
+            }
+        }
+    }
+
     fun computeSnapPreview(
         window: DesktopWindow,
         deskWidthDp: Float,
