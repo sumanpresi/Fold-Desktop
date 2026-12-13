@@ -354,7 +354,8 @@ fun RecycleBinContent(state: RecycleBinUiState, actions: RecycleBinActions, modi
                     subtitle = "Files you delete in FoldDesk's File Explorer come here first. Restore them or delete them for good."
                 )
             }
-            item(key = "a_tools") {
+            // Nothing to select in an empty bin, so the selection tools only show when there are items.
+            if (state.rows.isNotEmpty()) item(key = "a_tools") {
                 val all = state.rows.isNotEmpty() && state.selected.size == state.rows.size
                 val some = state.selected.isNotEmpty()
                 FlowRow(
@@ -424,7 +425,7 @@ fun RecycleBinContent(state: RecycleBinUiState, actions: RecycleBinActions, modi
                         }
                     }
                 } else {
-                    item(key = "b_tools") {
+                    if (state.media.isNotEmpty()) item(key = "b_tools") {
                         val all = state.media.isNotEmpty() && state.mediaSelected.size == state.media.size
                         val some = state.mediaSelected.isNotEmpty()
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {

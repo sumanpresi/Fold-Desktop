@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.20.5 — photos in bug reports, a Downloads page, clearer Recycle Bin
+- **Report bug → Add photos:** attach up to 5 screenshots or photos from the gallery through Android's photo picker (no storage permission needed). They are shared together with the report.
+- **Downloads opens:** Android 11+ doesn't let any app open the whole Download folder, so tapping Downloads used to leave you on This PC. It now opens a Downloads page: folders you added inside Download, the photos, videos and music in Download (with the media permission), **Open a file…** (Android's picker, opened at Download, for PDFs, documents, APKs and more), **Add a folder inside Download…** and **Show all in Android**.
+- **Recycle Bin:** "Select all", Restore and Delete only appear when a section has items, so an empty bin no longer shows a checkbox that does nothing.
+
 ## 1.20.4 — clear Google Drive sign-in errors, no hidden APIs
 - **Google Drive sign-in:** FoldDesk now shows Google's real reason. A refused signing key (DEVELOPER_ERROR 10, e.g. after the move to the private key) says so and shows the exact package and SHA-1 to register in Google Cloud, instead of "cancelled or refused". Network errors and real cancellations are named as such.
 - **No hidden APIs:** removed a reflection call to the hidden `ActivityOptions.setLaunchWindowingMode` used for pop-up launches. Android blocks it for apps (it never worked); pop-ups still use the public launch-bounds API. A test now fails the build if hidden-API reflection is added again.

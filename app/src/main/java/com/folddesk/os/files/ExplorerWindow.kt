@@ -290,6 +290,7 @@ fun ExplorerWindow(
     val isThisPc = place.rootUri == ExplorerPolicy.THIS_PC
     val isPhone = place.rootUri == ExplorerPolicy.PHONE
     val isRecycle = place.rootUri == ExplorerPolicy.RECYCLE
+    val isDownloads = place.rootUri == DownloadsPolicy.PLACE
     val driveEmail = DrivePlaces.emailOf(place.rootUri)
     val oneDriveAccount = OneDrivePlaces.accountOf(place.rootUri)
     val isVirtual = place.rootUri.startsWith("folddesk:") || driveEmail != null || oneDriveAccount != null
@@ -386,10 +387,9 @@ fun ExplorerWindow(
     fun openKnown(folder: KnownFolder) {
         val granted = ExplorerPolicy.grantedTreeFor(folder.docId, grantedTrees)
         if (granted != null) { go(ExplorerPlace(granted, emptyList())); return }
-        if (folder.docId == "primary:Download") {
-            // Android 11+ refuses the Download folder itself, so explain first.
-            go(ExplorerPlace(ExplorerPolicy.THIS_PC, emptyList()))
-            pendingGrant = folder
+        if (folder.docId == DownloadsPolicy.DOWNLOAD_DOC_ID) {
+            // Android 11+ refuses the Download folder itself, so open FoldDesk's Downloads page instead.
+            go(ExplorerPlace(DownloadsPolicy.PLACE, emptyList()))
             return
         }
         // One tap: Android's picker opens right at the folder; after "Use this folder" it opens here.
@@ -618,9 +618,9 @@ fun ExplorerWindow(
                             CrumbSep()
                             Crumb(DrivePlaces.nameOf(seg)) { go(place.copy(segments = place.segments.take(i + 1))) }
                         }
-                    } else if (isPhone || isRecycle) {
+                    } else if (isPhone || isRecycle || isDownloads) {
                         CrumbSep()
-                        Crumb(if (isPhone) "Phone storage" else "Recycle bin") {}
+                        Crumb(if (isPhone) "Phone storage" else if (isDownloads) "Downloads" else "Recycle bin") {}
                     } else if (!isThisPc) {
                         CrumbSep()
                         Crumb(rootLabel) { go(place.copy(segments = emptyList())) }
@@ -675,7 +675,8 @@ fun ExplorerWindow(
                     }
                     ExplorerPolicy.knownFolders.forEach { f ->
                         val granted = ExplorerPolicy.grantedTreeFor(f.docId, grantedTrees)
-                        NavItem(f.icon, f.tint, f.label, narrow, granted != null && place.rootUri == granted) { openKnown(f) }
+                        NavItem(f.icon, f.tint, f.label, narrow,
+                            (granted != null && place.rootUri == granted) || (isDownloads && f.docId == DownloadsPolicy.DOWNLOAD_DOC_ID)) { openKnown(f) }
                     }
                     storageLocations.filter { loc -> !loc.isExternalDrive && !loc.isCloud && loc.uri != authorizedTreeUri &&
                         ExplorerPolicy.knownFolders.none { ExplorerPolicy.grantedTreeFor(it.docId, listOf(loc.uri)) != null } }
@@ -851,6 +852,18 @@ fun ExplorerWindow(
                             onReconnect = onConnectGoogleDrive,
                             onStatusMessage = onStatusMessage,
                             largeIcons = pcTiles
+                        )
+                    } else if (isDownloads) {
+                        DownloadsView(
+                            grantedTrees = grantedTrees,
+                            largeIcons = pcTiles,
+                            onOpenFolder = { go(ExplorerPlace(it, emptyList())) },
+                            onOpenFile = onOpenFile,
+                            onAddFolder = {
+                                onStatusMessage("In Android's picker, open a folder inside Download (or create one), then tap \"Use this folder\" and Allow.")
+                                onRequestFolderGrant(DocumentsContract.buildDocumentUri(ExplorerPolicy.EXTERNAL_STORAGE_AUTHORITY, DownloadsPolicy.DOWNLOAD_DOC_ID))
+                            },
+                            onStatusMessage = onStatusMessage
                         )
                     } else if (isRecycle) {
                         RecycleBinView(
@@ -1055,7 +1068,7 @@ fun ExplorerWindow(
                 } else {
                     Text(
                         modifier = Modifier.weight(1f),
-                        text = if (driveEmail != null) "Google Drive" else if (oneDriveAccount != null) "OneDrive" else if (isThisPc) "This PC" else if (isPhone) "Phone storage" else if (isRecycle) "Recycle bin" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
+                        text = if (driveEmail != null) "Google Drive" else if (oneDriveAccount != null) "OneDrive" else if (isThisPc) "This PC" else if (isPhone) "Phone storage" else if (isRecycle) "Recycle bin" else if (isDownloads) "Downloads" else "${shown.size} item${if (shown.size == 1) "" else "s"}" +
                             (if (selected.isNotEmpty()) "    ${selected.size} selected" else "") +
                             (clipboard?.let { "    ${it.first.size} on clipboard (${if (it.second) "cut" else "copy"})" } ?: ""),
                         style = MaterialTheme.typography.labelSmall,
@@ -1710,7 +1723,7 @@ private fun ThisPcView(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(f.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                        Text(if (granted) "Phone storage" else "Tap to allow", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (granted || f.docId == DownloadsPolicy.DOWNLOAD_DOC_ID) "Phone storage" else "Tap to allow", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -1718,7 +1731,7 @@ private fun ThisPcView(
             val granted = ExplorerPolicy.grantedTreeFor(f.docId, grantedTrees) != null
             Win11DetailsRow(
                 glyph = { com.folddesk.os.ui.theme.Win11FolderIcon(22.dp) },
-                name = f.label, type = if (granted) "File folder" else "Tap to allow", total = "", free = "",
+                name = f.label, type = if (granted || f.docId == DownloadsPolicy.DOWNLOAD_DOC_ID) "File folder" else "Tap to allow", total = "", free = "",
                 onClick = { onOpenKnown(f) }
             )
         }
@@ -1824,14 +1837,14 @@ private fun PhoneStorageView(
         val known = ExplorerPolicy.knownFolders.filter { f -> locations.none { ExplorerPolicy.grantedTreeFor(f.docId, listOf(it)) != null } }
         if (tiles) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             locations.forEach { uri -> PhoneFolderTile(labelOf(uri), "Allowed", onOpen = { onOpen(uri) }, onDisconnect = { onDisconnect(uri) }) }
-            known.forEach { f -> PhoneFolderTile(f.label, "Tap to allow", onOpen = { onOpenKnown(f) }, onDisconnect = null) }
+            known.forEach { f -> PhoneFolderTile(f.label, if (f.docId == DownloadsPolicy.DOWNLOAD_DOC_ID) "Open" else "Tap to allow", onOpen = { onOpenKnown(f) }, onDisconnect = null) }
         } else {
             locations.forEach { uri ->
                 Win11DetailsRow({ com.folddesk.os.ui.theme.Win11FolderIcon(22.dp) }, labelOf(uri), "File folder", "", "",
                     onClick = { onOpen(uri) }, onLongClick = { onDisconnect(uri) })
             }
             known.forEach { f ->
-                Win11DetailsRow({ com.folddesk.os.ui.theme.Win11FolderIcon(22.dp) }, f.label, "Tap to allow", "", "", onClick = { onOpenKnown(f) })
+                Win11DetailsRow({ com.folddesk.os.ui.theme.Win11FolderIcon(22.dp) }, f.label, if (f.docId == DownloadsPolicy.DOWNLOAD_DOC_ID) "File folder" else "Tap to allow", "", "", onClick = { onOpenKnown(f) })
             }
         }
         TextButton(onClick = onAdd, modifier = Modifier.padding(top = 6.dp)) { Text("+ Add another folder from phone storage…") }

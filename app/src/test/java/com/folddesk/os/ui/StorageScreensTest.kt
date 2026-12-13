@@ -193,7 +193,9 @@ class StorageScreensTest {
         showBin(RecycleBinUiState(mediaAllowed = false))
         compose.onNodeWithText("Nothing here. Files you delete in File Explorer will appear here first.").assertExists()
         compose.onNodeWithText("Allow").assertExists()
-        compose.onNodeWithText("Empty FoldDesk bin").assertIsNotEnabled()
+        // An empty bin shows no "Select all" or other selection tools that could look tappable but do nothing.
+        compose.onNodeWithText("Empty FoldDesk bin").assertDoesNotExist()
+        compose.onNodeWithText("Select all").assertDoesNotExist()
         save("32_recycle_bin_empty_phone")
     }
 }
