@@ -201,6 +201,8 @@ class ShellScreenshotTest {
             vm.setShellStyle("windows11")
             vm.windows.value.forEach { vm.closeWindow(it.id) }
             vm.openRecycleBin()
+            // Windows open at their normal size now (no auto-tiling); maximize so the whole navigation pane is on screen.
+            vm.windows.value.lastOrNull()?.let { vm.toggleMaximizeWindow(it.id) }
         }
         settle()
         save("14_recycle_bin")

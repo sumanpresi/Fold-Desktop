@@ -13,6 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34])
 class StorageAnalyzerTest {
     private val gb = 1024L * 1024 * 1024
     private val mb = 1024L * 1024
