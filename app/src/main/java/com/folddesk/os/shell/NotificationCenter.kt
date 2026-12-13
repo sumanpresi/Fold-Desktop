@@ -111,7 +111,7 @@ fun NotificationCenterPanel(
                                 Icon(Icons.Outlined.Info, contentDescription = null, modifier = Modifier.size(18.dp).padding(top = 2.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Column {
-                                    Text("Phone notifications", style = MaterialTheme.typography.labelLarge)
+                                    Text("Notifications from other apps", style = MaterialTheme.typography.labelLarge)
                                     Text(
                                         "WhatsApp, messages and other apps' notifications are in Android's own panel: " +
                                             "swipe down from the top edge of the screen.",

@@ -54,6 +54,10 @@ abstract class NotificationCenterChecks(private val screenName: String) {
         settle()
         compose.runOnUiThread { vm().windows.value.forEach { vm().closeWindow(it.id) } }
         settle()
+        // The bell must be fully on screen to be tapped.
+        val root = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot
+        val b = tray().fetchSemanticsNode().boundsInRoot
+        assertTrue("tray $b must be inside the screen $root", b.left >= root.left - 1f && b.right <= root.right + 1f && b.bottom <= root.bottom + 1f)
     }
 
     @Test
@@ -122,7 +126,7 @@ abstract class NotificationCenterChecks(private val screenName: String) {
         startClean()
         compose.runOnUiThread { vm().clearNotifications() }
         tray().performClick(); settle()
-        compose.onNodeWithText("Phone notifications").assertExists()
+        compose.onNodeWithText("Notifications from other apps").assertExists()
         compose.onNodeWithText("swipe down from the top edge", substring = true).assertExists()
         save("empty")
     }

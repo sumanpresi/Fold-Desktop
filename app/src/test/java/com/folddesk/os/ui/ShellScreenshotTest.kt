@@ -189,7 +189,7 @@ class ShellScreenshotTest {
         compose.onNodeWithContentDescription("Notifications (", substring = true).performClick()
         settle()
         save("13_notifications")
-        compose.onNodeWithText("FoldDesk messages").assertExists()
+        compose.onNodeWithText("Notifications from other apps").assertExists()
         compose.onNodeWithText("Phone notifications").assertDoesNotExist() // no listener: Play Protect blocks sideloaded apps with one
     }
 
