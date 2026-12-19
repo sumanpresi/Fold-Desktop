@@ -1,4 +1,4 @@
-# Android and Samsung limitations (FoldDesk 1.21.1)
+# Android and Samsung limitations (FoldDesk 1.22.1)
 
 FoldDesk is an ordinary Android app. It does not use root, Shizuku, hidden APIs, device-owner rights or shell commands, so some things are only possible through Android's own screens.
 

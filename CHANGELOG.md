@@ -1,11 +1,16 @@
 # Changelog
 
-## 1.21.1 — safer updates, errors in bug reports
+## 1.22.1 — safer updates, errors in bug reports
 - **Old public signing key removed.** `app/folddesk-shared-debug.jks` had a public password, so anyone could sign a fake FoldDesk update that installs over 1.20.0 or older and reads its data. It is gone from the project; debug builds use the machine's own debug key (or your own git-ignored `app/local-debug.jks`). The release check still refuses any APK signed with the old key, using its certificate fingerprint. If you are still on 1.20.0 or older, move to a current release (Settings › Backup & restore, uninstall, install, restore).
 - **Updates are checked strictly.** The updater now refuses a release that has no SHA-256 file, a download that isn't signed, or an install whose signature it can't read. Before, those cases skipped the check. Android's installer still makes the final signature check, as before.
 - **Bug and crash reports list errors FoldDesk caught.** File operations, folder access, OneDrive sign-in, backups and the desktop's own state used to drop failures silently. They are now written to the system log and to a new "Errors FoldDesk caught recently" section in every bug and crash report, so a report shows what actually failed.
 - Docs: old review and test reports moved to `docs/history/`; version headings brought up to date.
 - No new permissions.
+
+## 1.22.0 — automatic drive eject (FoldFiles' way), manual route kept
+- **Eject now unmounts the drive by itself** when the free **Shizuku** app is running, the same way FoldFiles does: FoldDesk closes its File Explorer windows on the drive, saves everything onto it, then asks Android to unmount it (`sm unmount`, run through Shizuku) and says "You can unplug it now" only once Android reports it unmounted. The first time, Shizuku asks whether FoldDesk may use it.
+- **Manual route kept as the fallback.** Without Shizuku (not installed, not started since the phone restarted, permission refused, or any error) FoldDesk opens Android's storage page as before, where you tap Unmount, and the sheet explains why it couldn't eject by itself. When Shizuku would help, an **Open Shizuku** button starts it (or opens its download page). The **Open Android storage settings** button is still on the sheet if you prefer the manual way.
+- No new Android permissions. FoldDesk adds Shizuku's small library and its standard hand-over point, which only Android and Shizuku can reach.
 
 ## 1.21.0 — ideas from Taskbar (Bliss OS): recent apps, Android widgets, window presets
 Three features modelled on [farmerbb/Taskbar](https://github.com/farmerbb/Taskbar) (Apache-2.0; ideas only, FoldDesk's own code). See `TASKBAR_FEATURE_STUDY.md` for the full comparison.
@@ -13,6 +18,7 @@ Three features modelled on [farmerbb/Taskbar](https://github.com/farmerbb/Taskba
 - **Your phone's own widgets on the Widgets board** (tap the weather on the taskbar, or **Win+W** in any style): **Add widget** lists every widget on the phone (clock, calendar, Google search, Keep, music…). The first time, Android asks whether FoldDesk may show widgets. Each widget has a ✕ to remove it. Widgets that need setting up open their own set-up screen.
 - **Window presets for Android apps** (long-press or right-click an app on the taskbar): **Left half**, **Right half** and **Phone size**, next to Fill desktop. When the Fold is half-open like a book, the halves stop at the hinge so no window sits across the crease. As before, Android applies a size when it opens the app's window; if it's already open, close it with its ✕ and open it again.
 - No new permissions.
+
 
 ## 1.20.14 — taskbar shows the apps that fit; menus above pop-up apps
 - **Pinned apps use the taskbar's real free space.** They used to get a fixed share of the screen width, so apps went into "^ More" while the taskbar still had empty room. Now "^" appears only when they really don't fit.

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,26 +42,33 @@ import com.folddesk.os.androidintegration.DriveRemoval
 fun PrepareToRemoveDialog(
     sheet: FoldDeskViewModel.RemovalSheet,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onManual: () -> Unit = {},
+    onOpenShizuku: () -> Unit = {}
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PrepareToRemoveCard(sheet, onConfirm, onDismiss, Modifier.padding(16.dp))
+        PrepareToRemoveCard(sheet, onConfirm, onDismiss, Modifier.padding(16.dp), onManual, onOpenShizuku)
     }
 }
 
 /**
  * Content of the sheet (separate from the dialog so it can be screenshot-tested).
- * Confirm phase: drive, live status, what FoldDesk will do, why Android does the final unmount.
- * Waiting phase: what to do on Android's page, and a live "safe to unplug" when Android reports it.
+ * Confirm phase: drive, live status, what FoldDesk will do. Eject (FoldFiles' way) unmounts the drive through
+ * Shizuku when it runs; "Open Android storage settings" is the manual route, also used automatically when
+ * Shizuku can't help. Ejecting phase: a progress line. Waiting phase: the result, or what to do on Android's
+ * page, and a live "safe to unplug" when Android reports it.
  */
 @Composable
 fun PrepareToRemoveCard(
     sheet: FoldDeskViewModel.RemovalSheet,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onManual: () -> Unit = {},
+    onOpenShizuku: () -> Unit = {}
 ) {
     val waiting = sheet.phase == FoldDeskViewModel.RemovalSheet.Phase.WAITING_FOR_ANDROID
+    val ejecting = sheet.phase == FoldDeskViewModel.RemovalSheet.Phase.EJECTING
     Surface(
         shape = RoundedCornerShape(16.dp),
         tonalElevation = 6.dp,
@@ -85,7 +93,14 @@ fun PrepareToRemoveCard(
             }
             StatusChip(sheet.status)
 
-            if (!waiting) {
+            if (ejecting) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(sheet.message ?: "Ejecting…", style = MaterialTheme.typography.bodyMedium)
+                }
+                Note(Icons.Default.Info, "If Shizuku asks, allow FoldDesk. Don't unplug the drive yet.")
+            } else if (!waiting) {
                 Note(Icons.Default.Warning, "Finish copying, moving and saving files on this drive in FoldDesk first.")
                 if (sheet.windowsInUse.isNotEmpty()) {
                     Note(
@@ -97,8 +112,8 @@ fun PrepareToRemoveCard(
                 Note(Icons.Default.Info, "FoldDesk will close its File Explorer windows on this drive and stop using it.")
                 Note(
                     Icons.Default.Info,
-                    "Android does the final unmount for safety: on the next screen, tap Unmount, then unplug the drive " +
-                        "when Android says it's safe. FoldDesk can't unmount drives itself; Android allows that only for system apps."
+                    "Eject: when the free Shizuku app is running, FoldDesk unmounts the drive itself. Otherwise it opens " +
+                        "Android's storage page, where you tap Unmount, then unplug the drive when Android says it's safe."
                 )
             } else {
                 sheet.message?.let { Note(Icons.Default.Info, it) }
@@ -107,15 +122,24 @@ fun PrepareToRemoveCard(
                 } else {
                     Note(Icons.Default.Info, "This updates by itself when you come back after tapping Unmount.")
                 }
+                if (sheet.offerShizuku && !sheet.status.safeToUnplug) {
+                    TextButton(onClick = onOpenShizuku) { Text("Open Shizuku") }
+                }
             }
 
+            if (!waiting && !ejecting) {
+                // Manual fallback, as before: Android's own page with the Unmount button.
+                TextButton(onClick = onManual, enabled = sheet.status.usable) { Text("Open Android storage settings") }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                if (!waiting) {
+                if (ejecting) {
+                    // Nothing to tap while Shizuku works (it gives up by itself after a short wait).
+                } else if (!waiting) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = onConfirm, enabled = sheet.status.usable) { Text("Open Android storage settings") }
+                    Button(onClick = onConfirm, enabled = sheet.status.usable) { Text("Eject") }
                 } else {
-                    if (!sheet.status.safeToUnplug) TextButton(onClick = onConfirm) { Text("Open settings again") }
+                    if (!sheet.status.safeToUnplug) TextButton(onClick = onManual) { Text("Open settings again") }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = onDismiss) { Text("Done") }
                 }

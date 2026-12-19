@@ -1271,7 +1271,7 @@ fun DesktopShellScreen(
                                 }
                             }
                             Text(
-                                "FoldDesk stops using the drive, then Android does the final unmount on its storage page.",
+                                "FoldDesk stops using the drive and ejects it itself when Shizuku runs; otherwise Android unmounts it on its storage page.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1489,7 +1489,9 @@ fun DesktopShellScreen(
             PrepareToRemoveDialog(
                 sheet = sheet,
                 onConfirm = { viewModel.confirmPrepareToRemove() },
-                onDismiss = { viewModel.dismissPrepareToRemove() }
+                onDismiss = { viewModel.dismissPrepareToRemove() },
+                onManual = { viewModel.openManualRemoval() },
+                onOpenShizuku = { viewModel.openShizuku() }
             )
         }
 
