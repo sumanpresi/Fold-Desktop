@@ -932,6 +932,21 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
      */
     fun showAndroidAppFillingDesktop(pkg: String) = showAndroidAppAt(pkg, integrationManager.fillDesktopBounds(), "fill the desktop")
 
+    /**
+     * Taskbar-style window presets for an Android app: left half, right half (both follow a half-open fold's hinge)
+     * or a phone-sized portrait window. Like "Fill desktop", Android applies the size when it creates the window.
+     */
+    fun showAndroidAppPreset(pkg: String, preset: com.folddesk.os.androidintegration.PopupPreset) {
+        val d = getApplication<Application>().resources.displayMetrics.density
+        val hinge = _displayState.value.hingeGeometryDp
+        integrationManager.hingeScreenX = if (hinge != null && hinge.isVertical && hinge.isSeparating) {
+            // Hinge is in window dp; the window's screen offset is where the desk is on screen minus its offset in the window.
+            val windowLeftPx = (integrationManager.deskArea?.left ?: 0) - (deskOriginDp.first * d).toInt()
+            (windowLeftPx + (hinge.left * d).toInt())..(windowLeftPx + (hinge.right * d).toInt())
+        } else null
+        showAndroidAppAt(pkg, integrationManager.presetBounds(preset), preset.verb)
+    }
+
     /** "Default size": asks Android for FoldDesk's normal pop-up size again, centred on the desktop. */
     fun showAndroidAppDefaultSize(pkg: String) = showAndroidAppAt(pkg, integrationManager.defaultPopupBounds(), "use the default size")
 

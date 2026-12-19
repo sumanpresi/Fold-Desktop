@@ -52,7 +52,7 @@ import java.util.Locale
 
 /**
  * Windows 11 Widgets board, opened from the weather on the taskbar: weather, this phone's battery / memory /
- * storage, and a month calendar.
+ * storage, a month calendar, and the person's own Android widgets.
  */
 @Composable
 fun WidgetsPanel(
@@ -122,6 +122,10 @@ fun WidgetsPanel(
             WidgetCard(LocalDate.now().let { "${it.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())}, ${it.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${it.dayOfMonth}" }) {
                 MonthGrid(LocalDate.now())
             }
+            Spacer(Modifier.height(10.dp))
+
+            // The phone's own Android widgets (like the Dashboard in farmerbb/Taskbar).
+            AndroidWidgetsSection()
         }
     }
 }
