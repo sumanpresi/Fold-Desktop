@@ -194,6 +194,9 @@ fun DesktopTaskbar(
     onLaunchFullScreen: (AppRef) -> Unit = onLaunchPinned,
     onFillDesktop: (AppRef) -> Unit = {},
     onDefaultSize: (AppRef) -> Unit = {},
+    onWindowPreset: (AppRef, com.folddesk.os.androidintegration.PopupPreset) -> Unit = { _, _ -> },
+    recentApps: List<AppRef> = emptyList(),
+    onHideRecent: (AppRef) -> Unit = {},
     weather: com.folddesk.os.weather.WeatherInfo? = null,
     onWeatherClick: () -> Unit = {},
     onOpenSearch: () -> Unit = {}
@@ -204,6 +207,8 @@ fun DesktopTaskbar(
     // Built-in apps with an open window count as running too (accent bar under the icon, "New window" in its menu).
     val runningKeys = runningApps.map { it.key }.toSet() + windows.map { AppRef.Tool(it.appType).key }
     val unpinnedRunning = runningApps.filter { r -> pinnedApps.none { it.key == r.key } }
+    // Recently used Android apps (Settings › Taskbar, like farmerbb/Taskbar): after pinned and open apps, no duplicates.
+    val recentOnly = recentApps.filter { r -> pinnedApps.none { it.key == r.key } && unpinnedRunning.none { it.key == r.key } }
     val compact = formFactor == ScreenFormFactor.COVER_COMPACT || availableWidthDp < 540f
     val barHeight = if (isTouchMode) 56.dp else 54.dp
     val iconBtnSize = if (isTouchMode) 36.dp else 30.dp
@@ -370,7 +375,7 @@ Surface(
 
             // Pinned and open apps. Each icon is a large target (44dp with a finger, 38dp with a mouse).
             // When more are pinned than fit, the rest go in a "More apps" pop-up instead of a hidden scroll.
-            if ((pinnedApps.isNotEmpty() || unpinnedRunning.isNotEmpty()) && !pinDropHover) {
+            if ((pinnedApps.isNotEmpty() || unpinnedRunning.isNotEmpty() || recentOnly.isNotEmpty()) && !pinDropHover) {
                 // Room for pinned apps: the space the taskbar really has left (measured), not a fixed share of the
                 // screen width. Before, a fixed 34 % on the Windows 11 look sent apps into "^ More" while the
                 // taskbar still had empty space. A centred taskbar keeps the share-based width.
@@ -384,7 +389,7 @@ Surface(
                 fun PinnedApps(maxRowWidth: androidx.compose.ui.unit.Dp) {
                 val slot = if (isTouchMode) 44.dp else 38.dp
                 val gap = if (compact) 2.dp else 4.dp
-                val allApps = pinnedApps + unpinnedRunning
+                val allApps = pinnedApps + unpinnedRunning + recentOnly
                 val visibleCount = TaskbarLayoutPolicy.visibleAppCount(maxRowWidth.value, slot.value, gap.value, allApps.size)
                 val overflow = allApps.drop(visibleCount)
                 Row(
@@ -403,8 +408,15 @@ Surface(
                             onLaunchFullScreen = { onLaunchFullScreen(ref) },
                             onFillDesktop = { onFillDesktop(ref) },
                             onDefaultSize = { onDefaultSize(ref) },
+                            onPreset = { p -> onWindowPreset(ref, p) },
                             onNewWindow = { onNewWindow(ref) },
-                            onUnpin = { if (isPinned) onUnpin(ref) else onForgetRunning(ref) },
+                            onUnpin = {
+                                when {
+                                    isPinned -> onUnpin(ref)
+                                    recentOnly.any { it.key == ref.key } -> onHideRecent(ref)
+                                    else -> onForgetRunning(ref)
+                                }
+                            },
                             onMove = { delta -> onMovePinned(ref, delta) },
                             running = ref.key in runningKeys,
                             pinned = isPinned,
@@ -613,6 +625,7 @@ private fun PinnedTaskbarIcon(
     onLaunchFullScreen: () -> Unit = onLaunch,
     onFillDesktop: () -> Unit = {},
     onDefaultSize: () -> Unit = {},
+    onPreset: (com.folddesk.os.androidintegration.PopupPreset) -> Unit = {},
     onNewWindow: () -> Unit = onLaunch,
     shortcutNumber: Int? = null
 ) {
@@ -715,6 +728,10 @@ private fun PinnedTaskbarIcon(
             if (ref is AppRef.Android) {
                 // Pop-up sized to FoldDesk's desktop area: as big as it gets while the taskbar stays visible.
                 DropdownMenuItem(text = { Text("Fill desktop (keep taskbar)") }, onClick = { menu = false; onFillDesktop() })
+                // Taskbar-style size presets; the halves follow a half-open fold's hinge.
+                com.folddesk.os.androidintegration.PopupPreset.values().forEach { p ->
+                    DropdownMenuItem(text = { Text(p.label) }, onClick = { menu = false; onPreset(p) })
+                }
                 if (running) DropdownMenuItem(text = { Text("Default size") }, onClick = { menu = false; onDefaultSize() })
                 DropdownMenuItem(text = { Text("Open full screen (leaves FoldDesk)") }, onClick = { menu = false; onLaunchFullScreen() })
             }

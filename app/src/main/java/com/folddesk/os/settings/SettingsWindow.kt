@@ -249,6 +249,7 @@ fun SettingsWindow(
 
         Text("Taskbar & Pinned Applications", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         com.folddesk.os.shell.AboveAppsSetting()
+        com.folddesk.os.taskbar.RecentAppsSetting()
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

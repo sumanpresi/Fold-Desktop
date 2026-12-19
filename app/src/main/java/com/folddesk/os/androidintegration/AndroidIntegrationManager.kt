@@ -146,6 +146,20 @@ class AndroidIntegrationManager(private val context: Context) {
 
     fun fillDesktopBounds(): Rect = PopupBounds.fill(area(), (6 * context.resources.displayMetrics.density).toInt()).toRect()
 
+    /** Screen x range (px) of a half-open fold's hinge, set by the shell; null when flat or no fold. */
+    @Volatile var hingeScreenX: IntRange? = null
+
+    fun presetBounds(preset: PopupPreset): Rect {
+        val d = context.resources.displayMetrics.density
+        val gap = (6 * d).toInt()
+        val h = hingeScreenX
+        return when (preset) {
+            PopupPreset.LEFT_HALF -> PopupBounds.half(area(), true, gap, h?.first, h?.last)
+            PopupPreset.RIGHT_HALF -> PopupBounds.half(area(), false, gap, h?.first, h?.last)
+            PopupPreset.PHONE -> PopupBounds.phone(area(), d)
+        }.toRect()
+    }
+
     /** Starts any activity (for example an Android settings screen) as a pop-up window over the desktop. */
     fun startInPopup(intent: Intent): Boolean = runCatching {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), popupOptions().toBundle()); true

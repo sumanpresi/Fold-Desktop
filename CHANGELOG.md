@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21.0 — ideas from Taskbar (Bliss OS): recent apps, Android widgets, window presets
+Three features modelled on [farmerbb/Taskbar](https://github.com/farmerbb/Taskbar) (Apache-2.0; ideas only, FoldDesk's own code). See `TASKBAR_FEATURE_STUDY.md` for the full comparison.
+- **Recent apps on the taskbar** (Settings › Taskbar › Show recently used apps): the Android apps you used in the last 24 hours appear after your pinned apps, so you can jump back in one tap. Choose Off / 3 / 5 / 8. It needs Android's **Usage access** for FoldDesk (the button opens the right page); without it nothing is read or shown. Long-press or right-click a recent app to pin it or remove it from the list.
+- **Your phone's own widgets on the Widgets board** (tap the weather on the taskbar, or **Win+W** in any style): **Add widget** lists every widget on the phone (clock, calendar, Google search, Keep, music…). The first time, Android asks whether FoldDesk may show widgets. Each widget has a ✕ to remove it. Widgets that need setting up open their own set-up screen.
+- **Window presets for Android apps** (long-press or right-click an app on the taskbar): **Left half**, **Right half** and **Phone size**, next to Fill desktop. When the Fold is half-open like a book, the halves stop at the hinge so no window sits across the crease. As before, Android applies a size when it opens the app's window; if it's already open, close it with its ✕ and open it again.
+- No new permissions.
+
 ## 1.20.14 — taskbar shows the apps that fit; menus above pop-up apps
 - **Pinned apps use the taskbar's real free space.** They used to get a fixed share of the screen width, so apps went into "^ More" while the taskbar still had empty room. Now "^" appears only when they really don't fit.
 - **New: Settings › Taskbar › Show Start and taskbar menus above pop-up apps.** Android keeps pop-up apps (Calculator, Spotify…) above FoldDesk, so the Start menu, the "^" apps panel, notifications and Quick settings could open behind them. Turn on Android's "Display over other apps" for FoldDesk (the button in Settings opens the right page) and these open on top. FoldDesk uses it only while one of them is open and only over its desktop area; turn it off any time. Without it, everything works as before.

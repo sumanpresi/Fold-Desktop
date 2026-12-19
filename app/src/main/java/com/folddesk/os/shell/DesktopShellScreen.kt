@@ -231,6 +231,7 @@ fun DesktopShellScreen(
     var showDrivesPanel by remember { mutableStateOf(false) }
     var taskbarTopPx by remember { mutableStateOf(0f) }
     val popupPackages by viewModel.popupApps.collectAsState()
+    val recentPackages = com.folddesk.os.taskbar.rememberRecentApps()
     var pinDropHover by remember { mutableStateOf(false) }
     val drives by viewModel.drives.collectAsState()
     val storageLocationsVersion by viewModel.storageLocationsVersion.collectAsState()
@@ -401,6 +402,10 @@ fun DesktopShellScreen(
                         keyEvent.isMetaPressed && keyEvent.key == Key.D -> { viewModel.toggleShowDesktop(); true }
                         keyEvent.isMetaPressed && keyEvent.key == Key.E -> { viewModel.openFolderApp(); true }
                         keyEvent.isMetaPressed && keyEvent.key == Key.I -> { viewModel.openWindow(InternalAppType.SETTINGS); true }
+                        keyEvent.isMetaPressed && keyEvent.key == Key.W -> {
+                            // Win+W: Widgets board (weather, calendar, the phone's own Android widgets), in every style.
+                            showWidgets = !showWidgets; showQuickSettings = false; showNotifications = false; showStartMenu = false; true
+                        }
                         keyEvent.isMetaPressed && keyEvent.key == Key.A -> {
                             showQuickSettings = !showQuickSettings; showNotifications = false; showStartMenu = false; true
                         }
@@ -1356,6 +1361,9 @@ fun DesktopShellScreen(
                     onLaunchFullScreen = { viewModel.launchApp(it, popup = false) },
                     onFillDesktop = { (it as? AppRef.Android)?.let { a -> viewModel.showAndroidAppFillingDesktop(a.packageName) } },
                     onDefaultSize = { (it as? AppRef.Android)?.let { a -> viewModel.showAndroidAppDefaultSize(a.packageName) } },
+                    onWindowPreset = { ref, p -> (ref as? AppRef.Android)?.let { a -> viewModel.showAndroidAppPreset(a.packageName, p) } },
+                    recentApps = recentPackages.map { AppRef.Android(it) },
+                    onHideRecent = { (it as? AppRef.Android)?.let { a -> com.folddesk.os.taskbar.RecentApps.hide(a.packageName) } },
                     onUnpin = { viewModel.unpinFromTaskbar(it) },
                     onMovePinned = { ref, d -> viewModel.movePinned(ref, d) },
                     driveLabels = drives.map { it.label },
