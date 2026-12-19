@@ -50,6 +50,24 @@ object BugReporter {
         if (recentMessages.isEmpty()) "(none)" else recentMessages.joinToString("\n")
     }
 
+    private const val MAX_ERRORS = 40
+    private val recentErrors = ArrayDeque<String>()
+
+    /** Remembers an error FoldDesk caught and recovered from (see [logFailure]); the last few go into every report. */
+    fun noteError(where: String, error: Throwable) {
+        ErrorLog.warn(where, error)
+        val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val line = "$time  $where  ${error.javaClass.simpleName}: ${error.message?.take(200) ?: "(no message)"}"
+        synchronized(recentErrors) {
+            recentErrors.addLast(line)
+            while (recentErrors.size > MAX_ERRORS) recentErrors.removeFirst()
+        }
+    }
+
+    internal fun errorsText(): String = synchronized(recentErrors) {
+        if (recentErrors.isEmpty()) "(none)" else recentErrors.joinToString("\n")
+    }
+
     // ---------------- Crashes ----------------
 
     /** Saves any crash to a file before Android closes the app, so the next start can offer to send it. */
@@ -71,6 +89,9 @@ object BugReporter {
                         appendLine()
                         appendLine("Messages FoldDesk showed just before:")
                         appendLine(messagesText())
+                        appendLine()
+                        appendLine("Errors FoldDesk caught just before:")
+                        appendLine(errorsText())
                     }
                 )
             }
@@ -136,6 +157,9 @@ object BugReporter {
         appendLine()
         appendLine("Messages FoldDesk showed recently:")
         appendLine(messagesText())
+        appendLine()
+        appendLine("Errors FoldDesk caught recently:")
+        appendLine(errorsText())
         if (includeLog) {
             appendLine()
             appendLine("FoldDesk warnings/errors from the system log:")

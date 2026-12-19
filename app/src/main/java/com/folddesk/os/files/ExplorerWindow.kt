@@ -1,5 +1,7 @@
 package com.folddesk.os.files
 
+import com.folddesk.os.support.logFailure
+
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -1301,7 +1303,7 @@ fun ExplorerWindow(
                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                                 Uri.parse("https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"))
                                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
+                        }.logFailure("ExplorerWindow:1300")
                     }) { Text("Open App registrations") }
                     OutlinedTextField(
                         value = oneDriveIdInput, onValueChange = { oneDriveIdInput = it.trim() }, singleLine = true,

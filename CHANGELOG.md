@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21.1 — safer updates, errors in bug reports
+- **Old public signing key removed.** `app/folddesk-shared-debug.jks` had a public password, so anyone could sign a fake FoldDesk update that installs over 1.20.0 or older and reads its data. It is gone from the project; debug builds use the machine's own debug key (or your own git-ignored `app/local-debug.jks`). The release check still refuses any APK signed with the old key, using its certificate fingerprint. If you are still on 1.20.0 or older, move to a current release (Settings › Backup & restore, uninstall, install, restore).
+- **Updates are checked strictly.** The updater now refuses a release that has no SHA-256 file, a download that isn't signed, or an install whose signature it can't read. Before, those cases skipped the check. Android's installer still makes the final signature check, as before.
+- **Bug and crash reports list errors FoldDesk caught.** File operations, folder access, OneDrive sign-in, backups and the desktop's own state used to drop failures silently. They are now written to the system log and to a new "Errors FoldDesk caught recently" section in every bug and crash report, so a report shows what actually failed.
+- Docs: old review and test reports moved to `docs/history/`; version headings brought up to date.
+- No new permissions.
+
 ## 1.21.0 — ideas from Taskbar (Bliss OS): recent apps, Android widgets, window presets
 Three features modelled on [farmerbb/Taskbar](https://github.com/farmerbb/Taskbar) (Apache-2.0; ideas only, FoldDesk's own code). See `TASKBAR_FEATURE_STUDY.md` for the full comparison.
 - **Recent apps on the taskbar** (Settings › Taskbar › Show recently used apps): the Android apps you used in the last 24 hours appear after your pinned apps, so you can jump back in one tap. Choose Off / 3 / 5 / 8. It needs Android's **Usage access** for FoldDesk (the button opens the right page); without it nothing is read or shown. Long-press or right-click a recent app to pin it or remove it from the list.

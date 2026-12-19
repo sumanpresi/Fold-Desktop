@@ -1,5 +1,7 @@
 package com.folddesk.os.shell
 
+import com.folddesk.os.support.logFailure
+
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -120,13 +122,13 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     private val deskFit = com.folddesk.os.windowmanager.DeskFitMemory()
     /** Last size and place of each app's window, saved on this phone only. */
     private val sizeMemory = com.folddesk.os.windowmanager.WindowSizeMemory().also { mem ->
-        runCatching { mem.decode(getApplication<Application>().getSharedPreferences("window_sizes", android.content.Context.MODE_PRIVATE).getString("sizes", null)) }
+        runCatching { mem.decode(getApplication<Application>().getSharedPreferences("window_sizes", android.content.Context.MODE_PRIVATE).getString("sizes", null)) }.logFailure("FoldDeskViewModel:123")
     }
     private fun saveSizeMemory() {
         runCatching {
             getApplication<Application>().getSharedPreferences("window_sizes", android.content.Context.MODE_PRIVATE)
                 .edit().putString("sizes", sizeMemory.encode()).apply()
-        }
+        }.logFailure("FoldDeskViewModel:126")
     }
     val activePage: StateFlow<Int> = _activePage.asStateFlow()
 
@@ -537,7 +539,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     fun persistNoteBackground(note: NoteEntity) {
         viewModelScope.launch {
             withContext(NonCancellable) {
-                runCatching { database.noteDao().upsert(note) }
+                runCatching { database.noteDao().upsert(note) }.logFailure("FoldDeskViewModel:540")
             }
         }
     }
@@ -1077,7 +1079,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     val oneDriveClient = com.folddesk.os.onedrive.OneDriveClient(getApplication<android.app.Application>().also {
         com.folddesk.os.onedrive.OneDriveAccounts.load(it)
         // v1.20.1: move any token an older version stored unencrypted into encrypted storage (or delete it).
-        runCatching { com.folddesk.os.onedrive.OneDriveSecureStore.migrateLegacy(it) }
+        runCatching { com.folddesk.os.onedrive.OneDriveSecureStore.migrateLegacy(it) }.logFailure("FoldDeskViewModel:1080")
     })
 
     fun disconnectOneDrive(email: String) {
@@ -1107,7 +1109,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         runCatching {
             app.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(uri),
                 android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        }
+        }.logFailure("FoldDeskViewModel:1107")
         if (preferences.value.safTreeUri == uri) setSafTreeUri(null)
         bumpStorageLocations()
     }

@@ -1,5 +1,7 @@
 package com.folddesk.os.files
 
+import com.folddesk.os.support.logFailure
+
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
@@ -430,18 +432,18 @@ class SafFileRepository(private val context: Context) {
                         onProgress?.invoke(bytes, expectedSourceBytes)
                     }
                 } ?: run {
-                    runCatching { created.delete() }
+                    runCatching { created.delete() }.logFailure("SafFileRepository:433")
                     return@withContext FileTransferResult.Failure("Could not open destination output stream.")
                 }
             } ?: run {
-                runCatching { created.delete() }
+                runCatching { created.delete() }.logFailure("SafFileRepository:437")
                 return@withContext FileTransferResult.Failure("Could not open source file for reading.")
             }
         } catch (ce: CancellationException) {
-            runCatching { created.delete() }
+            runCatching { created.delete() }.logFailure("SafFileRepository:441")
             throw ce
         } catch (e: Exception) {
-            runCatching { created.delete() }
+            runCatching { created.delete() }.logFailure("SafFileRepository:444")
             return@withContext FileTransferResult.Failure("Transfer failed: ${e.message ?: "I/O error"}")
         }
 
@@ -450,14 +452,14 @@ class SafFileRepository(private val context: Context) {
             context.contentResolver.openInputStream(created.uri)?.use { verifyStream ->
                 BoundedStreamReader.verifyStreamChecksum(verifyStream)
             } ?: run {
-                runCatching { created.delete() }
+                runCatching { created.delete() }.logFailure("SafFileRepository:453")
                 return@withContext FileTransferResult.Failure("Could not reopen destination file to verify integrity.")
             }
         } catch (ce: CancellationException) {
-            runCatching { created.delete() }
+            runCatching { created.delete() }.logFailure("SafFileRepository:457")
             throw ce
         } catch (e: Exception) {
-            runCatching { created.delete() }
+            runCatching { created.delete() }.logFailure("SafFileRepository:460")
             return@withContext FileTransferResult.Failure("Destination verification read failed: ${e.message}")
         }
 
@@ -477,7 +479,7 @@ class SafFileRepository(private val context: Context) {
         )
 
         if (verifyError != null) {
-            runCatching { created.delete() }
+            runCatching { created.delete() }.logFailure("SafFileRepository:480")
             return@withContext FileTransferResult.Failure(verifyError)
         }
 

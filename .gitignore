@@ -17,5 +17,3 @@ captures/
 # Signing material must never be committed
 *.jks
 *.keystore
-# Shared debug key so every CI debug APK updates the previous one (not secret)
-!app/folddesk-shared-debug.jks

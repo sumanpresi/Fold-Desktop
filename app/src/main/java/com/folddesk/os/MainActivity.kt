@@ -1,5 +1,7 @@
 package com.folddesk.os
 
+import com.folddesk.os.support.logFailure
+
 import android.content.Intent
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -43,7 +45,7 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         if (uri != null) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }.logFailure("MainActivity:46")
             viewModel.setSafTreeUri(uri.toString())
         }
     }
@@ -55,7 +57,7 @@ class MainActivity : ComponentActivity() {
         val uri = result.data?.data
         if (uri != null) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }.logFailure("MainActivity:58")
             viewModel.refreshDrives()
             viewModel.openLocationInFileManager(uri.toString(), viewModel.labelForTree(uri.toString()))
         }
@@ -111,7 +113,7 @@ class MainActivity : ComponentActivity() {
             .addOnSuccessListener { res ->
                 val pi = res.pendingIntent
                 if (res.hasResolution() && pi != null) {
-                    runCatching { driveConsentLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build()) }
+                    runCatching { driveConsentLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build()) }.logFailure("MainActivity:114")
                 } else res.accessToken?.let { googleDriveConnected(email, it) }
             }
             .addOnFailureListener { e ->
@@ -132,7 +134,7 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         if (uri != null) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }.logFailure("MainActivity:135")
             viewModel.pushNotification("Folder added. It now appears in File Explorer.")
             viewModel.bumpStorageLocations()
         }
@@ -185,7 +187,7 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             runCatching {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+            }.logFailure("MainActivity:186")
             val mime = contentResolver.getType(uri) ?: "application/octet-stream"
             val name = queryDisplayName(uri) ?: "Document"
             viewModel.openFileInViewer(uri, name, mime)
@@ -209,7 +211,7 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             runCatching {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+            }.logFailure("MainActivity:210")
             viewModel.setCustomWallpaperUri(uri.toString())
             viewModel.pushNotification("Updated custom desktop wallpaper.")
         }

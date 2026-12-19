@@ -1,5 +1,7 @@
 package com.folddesk.os.onedrive
 
+import com.folddesk.os.support.logFailure
+
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -139,7 +141,7 @@ object OneDriveAuth {
             OneDriveTokens.put(email, access, tokenJson.optLong("expires_in", 3600))
             OneDriveAccounts.add(context, email)
             email
-        }
+        }.logFailure("OneDrive:114")
     }
 
     /** New access token from the stored refresh token (Microsoft rotates it, so the new one is saved). */
@@ -157,7 +159,7 @@ object OneDriveAuth {
     }
 
     fun signOut(context: Context, email: String) {
-        runCatching { secure(context).remove("rt_$email") }
+        runCatching { secure(context).remove("rt_$email") }.logFailure("OneDrive:160")
         OneDriveTokens.forget(email)
         OneDriveAccounts.remove(context, email)
     }
