@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.22.0 — automatic drive eject (FoldFiles' way), manual route kept
+- **Eject now unmounts the drive by itself** when the free **Shizuku** app is running, the same way FoldFiles does: FoldDesk closes its File Explorer windows on the drive, saves everything onto it, then asks Android to unmount it (`sm unmount`, run through Shizuku) and says "You can unplug it now" only once Android reports it unmounted. The first time, Shizuku asks whether FoldDesk may use it.
+- **Manual route kept as the fallback.** Without Shizuku (not installed, not started since the phone restarted, permission refused, or any error) FoldDesk opens Android's storage page as before, where you tap Unmount, and the sheet explains why it couldn't eject by itself. When Shizuku would help, an **Open Shizuku** button starts it (or opens its download page). The **Open Android storage settings** button is still on the sheet if you prefer the manual way.
+- No new Android permissions. FoldDesk adds Shizuku's small library and its standard hand-over point, which only Android and Shizuku can reach.
+
 ## 1.21.0 — ideas from Taskbar (Bliss OS): recent apps, Android widgets, window presets
 Three features modelled on [farmerbb/Taskbar](https://github.com/farmerbb/Taskbar) (Apache-2.0; ideas only, FoldDesk's own code). See `TASKBAR_FEATURE_STUDY.md` for the full comparison.
 - **Recent apps on the taskbar** (Settings › Taskbar › Show recently used apps): the Android apps you used in the last 24 hours appear after your pinned apps, so you can jump back in one tap. Choose Off / 3 / 5 / 8. It needs Android's **Usage access** for FoldDesk (the button opens the right page); without it nothing is read or shown. Long-press or right-click a recent app to pin it or remove it from the list.

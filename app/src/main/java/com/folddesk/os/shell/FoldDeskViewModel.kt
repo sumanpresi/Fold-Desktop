@@ -1452,9 +1452,12 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         val phase: Phase = Phase.CONFIRM,
         val message: String? = null,
         /** Open windows (other than File Explorer) using files on this drive: "report.txt (Text editor)". */
-        val windowsInUse: List<String> = emptyList()
+        val windowsInUse: List<String> = emptyList(),
+        /** FoldDesk could not eject by itself because Shizuku is missing, stopped or old: offer to open it. */
+        val offerShizuku: Boolean = false
     ) {
-        enum class Phase { CONFIRM, WAITING_FOR_ANDROID }
+        /** CONFIRM: asking first. EJECTING: FoldDesk is unmounting it through Shizuku. WAITING_FOR_ANDROID: done or handed to Android. */
+        enum class Phase { CONFIRM, EJECTING, WAITING_FOR_ANDROID }
     }
 
     private val _removalSheet = MutableStateFlow<RemovalSheet?>(null)
@@ -1486,11 +1489,72 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
     internal fun showRemovalSheetForTest(sheet: RemovalSheet) { _removalSheet.value = sheet }
 
     /**
-     * The user confirmed: close FoldDesk's File Explorer windows on the drive (no file is left open there), then open
-     * Android's storage page, where the user taps Unmount. Android does not let ordinary apps unmount drives.
+     * The user tapped Eject. Like FoldFiles: FoldDesk closes its File Explorer windows on the drive, pushes
+     * everything written onto it, then unmounts it itself through Shizuku when Shizuku runs. When it can't
+     * (no Shizuku, not started, permission refused, error), it falls back to the manual route: Android's
+     * storage page, where the user taps Unmount.
      */
     fun confirmPrepareToRemove() {
         val sheet = _removalSheet.value ?: return
+        val drive = releaseDrive(sheet) ?: return
+        _removalSheet.value = sheet.copy(phase = RemovalSheet.Phase.EJECTING, message = "Ejecting ${drive.label}…", offerShizuku = false)
+        viewModelScope.launch {
+            val reason = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.folddesk.os.androidintegration.eject.ShizukuEject.flush()
+                runCatching {
+                    com.folddesk.os.androidintegration.eject.ShizukuEject.unmount(getApplication<Application>(), drive.id)
+                }.getOrElse { "failed:" + it.javaClass.simpleName }
+            }
+            val current = _removalSheet.value
+            if (reason == "ok") {
+                val msg = "FoldDesk ejected ${drive.label}. You can unplug it now."
+                if (current?.driveId == drive.id) {
+                    _removalSheet.value = current.copy(
+                        phase = RemovalSheet.Phase.WAITING_FOR_ANDROID,
+                        status = com.folddesk.os.androidintegration.DriveRemoval.Status.UNMOUNTED,
+                        message = msg
+                    )
+                }
+                pushNotification(msg)
+                refreshDrives()
+                return@launch
+            }
+            if (current?.driveId != drive.id) return@launch // the sheet was closed meanwhile
+            openManualRemoval(
+                tip = com.folddesk.os.androidintegration.eject.ShizukuEject.tipFor(reason),
+                offerShizuku = com.folddesk.os.androidintegration.eject.ShizukuEject.offersShizuku(reason)
+            )
+        }
+    }
+
+    /**
+     * Manual fallback (the route FoldDesk always had): stop using the drive, then open Android's storage page,
+     * where the user taps Unmount. Also behind the sheet's "Open Android storage settings" button.
+     */
+    fun openManualRemoval(tip: String? = null, offerShizuku: Boolean = _removalSheet.value?.offerShizuku ?: false) {
+        val sheet = _removalSheet.value ?: return
+        val drive = releaseDrive(sheet) ?: return
+        val outcome = externalDrives.openRemovalSettings(drive)
+        val msg = com.folddesk.os.androidintegration.DriveRemoval.messageFor(outcome, drive.label)
+        _removalSheet.value = sheet.copy(
+            phase = RemovalSheet.Phase.WAITING_FOR_ANDROID,
+            message = if (tip != null) "$msg\n$tip" else msg,
+            offerShizuku = offerShizuku
+        )
+        pushNotification("FoldDesk released ${drive.label}. $msg")
+    }
+
+    /** Opens Shizuku (to start it), or its download page when it isn't installed. */
+    fun openShizuku() {
+        runCatching { com.folddesk.os.androidintegration.eject.ShizukuEject.openShizuku(getApplication<Application>()) }
+            .onFailure { pushNotification("Shizuku could not be opened.") }
+    }
+
+    /**
+     * Closes FoldDesk's File Explorer windows on the sheet's drive (no file is left open there). Null, with the
+     * sheet showing "no longer attached", when the drive is already gone.
+     */
+    private fun releaseDrive(sheet: RemovalSheet): ExternalDrive? {
         val drive = _drives.value.firstOrNull { it.id == sheet.driveId }
         if (drive == null) {
             _removalSheet.value = sheet.copy(
@@ -1498,7 +1562,7 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
                 phase = RemovalSheet.Phase.WAITING_FOR_ANDROID,
                 message = "${sheet.label} is no longer attached."
             )
-            return
+            return null
         }
         val ids = volumeIdsOf(drive.id, drive.aliases)
         val tree = externalDrives.grantedTreeFor(drive)
@@ -1506,11 +1570,8 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             w.appType == InternalAppType.FILE_MANAGER &&
                 (w.payload.leftRootUri == tree || windowsOnDrive(ids).any { it.id == w.id })
         }.forEach { closeWindow(it.id) }
-        val outcome = externalDrives.openRemovalSettings(drive)
-        val msg = com.folddesk.os.androidintegration.DriveRemoval.messageFor(outcome, drive.label)
-        _removalSheet.value = sheet.copy(phase = RemovalSheet.Phase.WAITING_FOR_ANDROID, message = msg)
-        pushNotification("FoldDesk released ${drive.label}. $msg")
         bumpStorageLocations()
+        return drive
     }
 
     /** Re-reads the drive's Android state for the open sheet (on resume and every few seconds). */

@@ -66,11 +66,17 @@ class StorageScreensTest {
         windowsInUse = listOf("Notes.txt (Text Editor)")
     )
 
-    private fun showCard(sheet: FoldDeskViewModel.RemovalSheet, onConfirm: () -> Unit = {}, onDismiss: () -> Unit = {}) {
+    private fun showCard(
+        sheet: FoldDeskViewModel.RemovalSheet,
+        onConfirm: () -> Unit = {},
+        onDismiss: () -> Unit = {},
+        onManual: () -> Unit = {},
+        onOpenShizuku: () -> Unit = {}
+    ) {
         compose.setContent {
             FoldDeskTheme {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-                    PrepareToRemoveCard(sheet, onConfirm, onDismiss)
+                    PrepareToRemoveCard(sheet, onConfirm, onDismiss, onManual = onManual, onOpenShizuku = onOpenShizuku)
                 }
             }
         }
@@ -79,15 +85,44 @@ class StorageScreensTest {
     @Test
     @Config(sdk = [34], qualifiers = "w411dp-h891dp-port-xxhdpi")
     fun prepareToRemove_confirm_phone() {
-        var confirmed = 0; var cancelled = 0
-        showCard(confirmSheet, { confirmed++ }, { cancelled++ })
+        var confirmed = 0; var cancelled = 0; var manual = 0
+        showCard(confirmSheet, { confirmed++ }, { cancelled++ }, onManual = { manual++ })
         compose.onNodeWithText("Prepare to remove").assertExists()
         compose.onNodeWithText("Status: Connected").assertExists()
         compose.onNodeWithText("Save and close these first: Notes.txt (Text Editor).").assertExists()
         save("20_prepare_to_remove_phone")
+        compose.onNodeWithText("Eject").assertIsEnabled().performClick()
         compose.onNodeWithText("Open Android storage settings").assertIsEnabled().performClick()
         compose.onNodeWithText("Cancel").performClick()
-        assertEquals(1, confirmed); assertEquals(1, cancelled)
+        assertEquals(1, confirmed); assertEquals(1, cancelled); assertEquals(1, manual)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp-port-xxhdpi")
+    fun prepareToRemove_ejecting_showsProgressAndNoButtons() {
+        showCard(confirmSheet.copy(phase = FoldDeskViewModel.RemovalSheet.Phase.EJECTING, message = "Ejecting SanDisk USB…"))
+        compose.onNodeWithText("Ejecting SanDisk USB…").assertExists()
+        compose.onNodeWithText("Eject").assertDoesNotExist()
+        compose.onNodeWithText("Open Android storage settings").assertDoesNotExist()
+        save("24_prepare_to_remove_ejecting")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp-port-xxhdpi")
+    fun prepareToRemove_fallback_offersShizukuAndSettingsAgain() {
+        var shizuku = 0; var manual = 0
+        showCard(
+            confirmSheet.copy(
+                phase = FoldDeskViewModel.RemovalSheet.Phase.WAITING_FOR_ANDROID,
+                message = DriveRemoval.messageFor(DriveRemoval.Outcome.DRIVE_PAGE, "SanDisk USB"),
+                offerShizuku = true
+            ),
+            onManual = { manual++ }, onOpenShizuku = { shizuku++ }
+        )
+        compose.onNodeWithText("Open Shizuku").performClick()
+        compose.onNodeWithText("Open settings again").performClick()
+        assertEquals(1, shizuku); assertEquals(1, manual)
+        save("25_prepare_to_remove_fallback")
     }
 
     @Test
@@ -131,6 +166,7 @@ class StorageScreensTest {
     fun prepareToRemove_whileAndroidChecks_buttonIsDisabled() {
         showCard(confirmSheet.copy(status = DriveRemoval.Status.CHECKING))
         compose.onNodeWithText("Open Android storage settings").assertIsNotEnabled()
+        compose.onNodeWithText("Eject").assertIsNotEnabled()
     }
 
     private val binState = RecycleBinUiState(

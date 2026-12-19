@@ -26,7 +26,7 @@ android {
         targetSdk = 35
         // CI passes its run number so every APK is a newer version than the last.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
-        versionName = "1.21.0"
+        versionName = "1.22.0"
         buildConfigField("String", "BUILD_LABEL", "\"build ${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -160,6 +160,9 @@ dependencies {
 
     // Google Drive in File Explorer: Google's on-device sign-in (Identity Services) + coroutine await
     implementation("com.google.android.gms:play-services-auth:21.2.0")
+    // Shizuku (ported from FoldFiles): when the user runs the free Shizuku app, FoldDesk ejects USB drives itself
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
 
     // Unit testing

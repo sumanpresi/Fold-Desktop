@@ -3,8 +3,9 @@ package com.folddesk.os.androidintegration
 /**
  * "Prepare to remove" for USB drives and SD cards: the parts that don't need Android, so they are unit-tested.
  *
- * Android lets only system apps unmount storage. FoldDesk therefore (1) stops using the drive itself and
- * (2) opens Android's own storage page, where the user taps Unmount. Nothing here claims FoldDesk unmounts anything.
+ * Android lets only system apps unmount storage. FoldDesk ejects through Shizuku when it runs (eject/ShizukuEject);
+ * otherwise (the manual fallback) it (1) stops using the drive itself and
+ * (2) opens Android's own storage page, where the user taps Unmount. Nothing here unmounts anything.
  */
 object DriveRemoval {
 
