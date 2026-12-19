@@ -15,6 +15,7 @@ val hasReleaseSigning: Boolean = !releaseKeystorePath.isNullOrBlank() &&
     !releaseKeystorePassword.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
+val hasLocalDebugKey: Boolean = file("local-debug.jks").exists()
 
 android {
     namespace = "com.folddesk.os"
@@ -26,7 +27,7 @@ android {
         targetSdk = 35
         // CI passes its run number so every APK is a newer version than the last.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
-        versionName = "1.22.0"
+        versionName = "1.22.1"
         buildConfigField("String", "BUILD_LABEL", "\"build ${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -36,13 +37,17 @@ android {
     }
 
     signingConfigs {
-        // One fixed debug key, committed to the repo, so each debug APK can be
-        // installed over the previous one (Android rejects updates whose key changes).
-        create("sharedDebug") {
-            storeFile = file("folddesk-shared-debug.jks")
-            storePassword = "folddesk"
-            keyAlias = "folddesk"
-            keyPassword = "folddesk"
+        // Optional personal debug key, never committed (*.jks is git-ignored): put your own keystore at
+        // app/local-debug.jks so your debug APKs install over each other. Without it Gradle uses this machine's
+        // standard Android debug key. The old shared key (app/folddesk-shared-debug.jks, public password) was
+        // removed in v1.22.1 because anyone could sign a fake update with it.
+        if (hasLocalDebugKey) {
+            create("localDebug") {
+                storeFile = file("local-debug.jks")
+                storePassword = System.getenv("FOLDDESK_DEBUG_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("FOLDDESK_DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("FOLDDESK_DEBUG_KEY_PASSWORD") ?: "android"
+            }
         }
         if (hasReleaseSigning) {
             create("release") {
@@ -57,7 +62,7 @@ android {
     buildTypes {
         debug {
             versionNameSuffix = "-debug"
-            signingConfig = signingConfigs.getByName("sharedDebug")
+            if (hasLocalDebugKey) signingConfig = signingConfigs.getByName("localDebug")
             isMinifyEnabled = false
         }
         release {
@@ -67,9 +72,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Public releases are signed only with the private key from CI secrets (v1.20.1+). The shared key in
-            // the repo is public, so it is never used for a release; without secrets the release APK is unsigned
-            // and CI does not publish it.
+            // Public releases are signed only with the private key from CI secrets (v1.20.1+). Without secrets the
+            // release APK is unsigned and CI does not publish it.
             signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
         }
     }

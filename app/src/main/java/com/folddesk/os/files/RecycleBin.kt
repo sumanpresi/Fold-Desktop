@@ -1,5 +1,7 @@
 package com.folddesk.os.files
 
+import com.folddesk.os.support.logFailure
+
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -188,7 +190,7 @@ object PhoneTrash {
                     )
                 }
             }
-        }
+        }.logFailure("RecycleBin:152")
         out
     }
 

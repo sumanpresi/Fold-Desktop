@@ -1,5 +1,7 @@
 package com.folddesk.os.storage
 
+import com.folddesk.os.support.logFailure
+
 import android.content.Context
 import android.net.Uri
 import java.io.File
@@ -34,7 +36,7 @@ object SettingsBackup {
         runCatching {
             FoldDeskDatabase.getInstance(ctx).openHelper.writableDatabase
                 .query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
-        }
+        }.logFailure("SettingsBackup:34")
         var count = 0
         ctx.contentResolver.openOutputStream(target, "w")!!.use { raw ->
             ZipOutputStream(raw).use { zip ->
@@ -163,7 +165,7 @@ object SettingsBackup {
                     val target = if (f.name == PREFS) prefsFile(ctx) else ctx.getDatabasePath(f.name)
                     f.copyTo(target.apply { parentFile?.mkdirs() }, overwrite = true)
                 }
-            }
+            }.logFailure("SettingsBackup:160")
         }
         dir.deleteRecursively()
         // The previous copy is kept until the next restore, as a last-resort safety net.

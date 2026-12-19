@@ -8,7 +8,8 @@ BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 "$BT/apksigner" verify --verbose --print-certs "$APK" > signing.txt
 cat signing.txt
 CERT=$(grep -m1 'certificate SHA-256 digest' signing.txt | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
-SHARED=$(keytool -list -v -keystore app/folddesk-shared-debug.jks -storepass folddesk -alias folddesk | grep -m1 'SHA256:' | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
+# Certificate SHA-256 of the old public shared debug key (app/folddesk-shared-debug.jks, removed in v1.22.1).
+SHARED=6caf0cfe5febe74dfd9a8b6db7b02a71b06225af270c293a8208862c36aae822
 echo "Signing certificate SHA-256: $CERT"
 if [ -z "$CERT" ]; then echo "APK is not signed"; exit 1; fi
 if [ "$CERT" = "$SHARED" ]; then echo "APK is signed with the public shared key; refusing"; exit 1; fi

@@ -1,4 +1,4 @@
-# FoldDesk OS 1.20.1 — Native Android Desktop Workspace for Samsung Galaxy Z Fold 8
+# FoldDesk OS 1.22.1 — Native Android Desktop Workspace for Samsung Galaxy Z Fold 8
 
 FoldDesk OS is a native Kotlin + Jetpack Compose + Material 3 desktop workspace for foldable Android devices (Android 10+, tuned for the Galaxy Z Fold 8): a Windows 11-style desktop with movable, resizable and snappable windows, a taskbar and Start menu, multiple desktops, File Explorer (SAF folders, USB/SD drives, Google Drive, OneDrive), built-in apps (editor, notes, browser, calculator, calendar, tasks, viewer), hinge-aware tiling, and Room/DataStore persistence with migrations. See `CHANGELOG.md` for what changed in each version.
 
@@ -8,7 +8,7 @@ FoldDesk OS is a native Kotlin + Jetpack Compose + Material 3 desktop workspace 
 - **Update**: FoldDesk checks this repo's latest GitHub release at start-up. A banner offers *Update*; it downloads the APK, checks it is FoldDesk, newer and signed with the same key, then opens Android's installer (one *Install* tap). The first time, Android asks to allow FoldDesk to install apps. The release notes (shown in the banner) come from the commit message.
 
 ## Release signing (v1.20.1+)
-Public releases are signed **only** with a private key. The shared key committed in `app/folddesk-shared-debug.jks` is public and is used for local and debug builds only; it will be removed from the repository once installs have moved to the private signer.
+Public releases are signed **only** with a private key. The old shared debug key (`app/folddesk-shared-debug.jks`, public password) was removed in 1.22.1, because anyone could use it to sign a fake update for installs of 1.20.0 or older. Debug builds now use your machine's standard Android debug key, or your own `app/local-debug.jks` if you add one (never commit it; `*.jks` is git-ignored). The release check still refuses any APK signed with the old shared key.
 
 CI has two jobs:
 - **verify** runs for pull requests, pushes and manual runs with a read-only token. It runs unit tests, `lintDebug` and the debug build, and uploads reports and the debug APK as run artifacts. It never references signing secrets and never creates releases.
@@ -37,4 +37,4 @@ Every push to `main` and every pull request runs **verify**; a test, lint or bui
 1. Open the project in **Android Studio Ladybug (2024.2+)** with JDK 17 and Android SDK 35.
 2. Run unit tests (`./gradlew testDebugUnitTest`), lint (`./gradlew lintDebug`), and debug APK build (`./gradlew assembleDebug`).
 
-Older review documents (`BUG_FIX_REPORT_v1.1.md`, `BUG_FIX_REPORT_v1.2.md`, `REVIEW_v1.2.1.md`) are kept as history.
+Older review and test documents are kept as history in `docs/history/`.

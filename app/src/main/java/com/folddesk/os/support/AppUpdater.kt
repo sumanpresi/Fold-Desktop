@@ -267,9 +267,9 @@ object AppUpdater {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** If the release publishes a SHA-256 file, the download must match it exactly. */
+    /** Every release since v1.20.1 publishes a SHA-256 file; the download must match it exactly, and one without it is refused. */
     private fun checkSha256(release: ReleaseInfo, file: File) {
-        val url = release.sha256Url ?: return
+        val url = release.sha256Url ?: error("the release has no SHA-256 file, so the download can't be checked and wasn't installed")
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 20_000
             setRequestProperty("User-Agent", "FoldDesk-Updater")
@@ -280,6 +280,10 @@ object AppUpdater {
         } finally { conn.disconnect() }
         if (sha256Of(file) != expected) error("the downloaded APK doesn't match the release's SHA-256, so it wasn't installed")
     }
+
+    /** True only when both sets of signing certificates are known and identical. */
+    fun sameSigners(newSigs: Set<String>?, oldSigs: Set<String>?): Boolean =
+        !newSigs.isNullOrEmpty() && !oldSigs.isNullOrEmpty() && newSigs == oldSigs
 
     /** Refuses an APK that isn't FoldDesk, isn't newer, or is signed with a different key (Android would reject it). */
     private fun verify(context: Context, file: File, release: ReleaseInfo) {
@@ -293,9 +297,9 @@ object AppUpdater {
         val installed = pm.getPackageInfo(context.packageName, flags)
         val newSigs = archive.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
         val oldSigs = installed.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
-        if (!newSigs.isNullOrEmpty() && !oldSigs.isNullOrEmpty() && newSigs != oldSigs) {
-            throw KeyChangedException()
-        }
+        if (newSigs.isNullOrEmpty()) error("the downloaded app isn't signed, so it wasn't installed")
+        if (oldSigs.isNullOrEmpty()) error("couldn't read this install's signature, so the update can't be checked")
+        if (!sameSigners(newSigs, oldSigs)) throw KeyChangedException()
     }
 
     /** True if FoldDesk may open the installer; otherwise opens the "Install unknown apps" switch for FoldDesk. */

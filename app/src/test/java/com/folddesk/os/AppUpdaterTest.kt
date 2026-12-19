@@ -82,4 +82,14 @@ class AppUpdaterTest {
         assertTrue(AppUpdater.shouldAutoCheck(10 * h, 13 * h))       // 3 hours ago: ask again
         assertTrue(AppUpdater.shouldAutoCheck(10 * h, 9 * h))        // clock went backwards: ask again
     }
+
+    @Test
+    fun signersMustBeKnownAndIdentical() {
+        assertTrue(AppUpdater.sameSigners(setOf("a"), setOf("a")))
+        assertFalse(AppUpdater.sameSigners(setOf("a"), setOf("b")))
+        // Fail closed: an unreadable or missing signature is never treated as a match.
+        assertFalse(AppUpdater.sameSigners(null, setOf("a")))
+        assertFalse(AppUpdater.sameSigners(setOf("a"), emptySet()))
+        assertFalse(AppUpdater.sameSigners(null, null))
+    }
 }
