@@ -27,7 +27,7 @@ android {
         targetSdk = 35
         // CI passes its run number so every APK is a newer version than the last.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
-        versionName = "1.22.1"
+        versionName = "1.23.0"
         buildConfigField("String", "BUILD_LABEL", "\"build ${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -121,6 +121,12 @@ android {
     }
 }
 
+// conscrypt-android has only Android native code: on the JVM it shadows Robolectric's own Conscrypt and every
+// Robolectric test fails with "no conscrypt_jni". Unit tests don't need it (Eject without Shizuku runs only on a phone).
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "org.conscrypt", module = "conscrypt-android")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(composeBom)
@@ -167,6 +173,11 @@ dependencies {
     // Shizuku (ported from FoldFiles): when the user runs the free Shizuku app, FoldDesk ejects USB drives itself
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    // Eject without Shizuku: FoldDesk's own ADB client over Wireless debugging (LibADB Android, Apache-2.0 option),
+    // Conscrypt for its TLS 1.3, and BouncyCastle to make FoldDesk's ADB certificate.
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.80")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
 
     // Unit testing

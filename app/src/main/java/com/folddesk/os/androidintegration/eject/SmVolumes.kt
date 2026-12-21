@@ -28,4 +28,24 @@ object SmVolumes {
     /** Is the drive no longer mounted (unmounted, being ejected, or gone)? */
     fun isOff(state: String?): Boolean =
         state == null || !(state == "mounted" || state == "mounted_read_only" || state == "checking")
+
+    /**
+     * Unmounts the drive with file-system UUID [uuid] using Android's "sm" command, run by [run] (inside Shizuku,
+     * or over FoldDesk's own ADB connection). "ok" when Android reports it off, else "notfound" or "failed:<why>".
+     */
+    fun unmountWith(uuid: String?, run: (List<String>) -> String): String {
+        val list = listOf("sm", "list-volumes", "public")
+        val id = findId(run(list), uuid) ?: return "notfound"
+        val out = run(listOf("sm", "unmount", id))
+        repeat(20) { // Android unmounts in the background: check for up to 10 s
+            if (isOff(stateOf(run(list), id))) return "ok"
+            Thread.sleep(500)
+        }
+        val why = out.trim()
+        return "failed:" + when {
+            why.isEmpty() -> "still mounted"
+            why.length > 120 -> why.substring(0, 120)
+            else -> why
+        }
+    }
 }

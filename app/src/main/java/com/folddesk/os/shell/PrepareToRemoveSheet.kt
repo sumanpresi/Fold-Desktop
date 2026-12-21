@@ -44,10 +44,11 @@ fun PrepareToRemoveDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     onManual: () -> Unit = {},
-    onOpenShizuku: () -> Unit = {}
+    onOpenShizuku: () -> Unit = {},
+    onSetupDirect: () -> Unit = {}
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PrepareToRemoveCard(sheet, onConfirm, onDismiss, Modifier.padding(16.dp), onManual, onOpenShizuku)
+        PrepareToRemoveCard(sheet, onConfirm, onDismiss, Modifier.padding(16.dp), onManual, onOpenShizuku, onSetupDirect)
     }
 }
 
@@ -65,7 +66,8 @@ fun PrepareToRemoveCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onManual: () -> Unit = {},
-    onOpenShizuku: () -> Unit = {}
+    onOpenShizuku: () -> Unit = {},
+    onSetupDirect: () -> Unit = {}
 ) {
     val waiting = sheet.phase == FoldDeskViewModel.RemovalSheet.Phase.WAITING_FOR_ANDROID
     val ejecting = sheet.phase == FoldDeskViewModel.RemovalSheet.Phase.EJECTING
@@ -112,15 +114,21 @@ fun PrepareToRemoveCard(
                 Note(Icons.Default.Info, "FoldDesk will close its File Explorer windows on this drive and stop using it.")
                 Note(
                     Icons.Default.Info,
-                    "Eject: when the free Shizuku app is running, FoldDesk unmounts the drive itself. Otherwise it opens " +
-                        "Android's storage page, where you tap Unmount, then unplug the drive when Android says it's safe."
+                    "Eject: FoldDesk unmounts the drive itself when Shizuku is running or \"Eject without Shizuku\" is set up " +
+                        "(on Wi-Fi). Otherwise it opens Android's storage page, where you tap Unmount, then unplug the drive when Android says it's safe."
                 )
+                if (sheet.offerDirectSetup) {
+                    TextButton(onClick = onSetupDirect) { Text("Set up eject without Shizuku") }
+                }
             } else {
                 sheet.message?.let { Note(Icons.Default.Info, it) }
                 if (sheet.status.safeToUnplug) {
                     Note(Icons.Default.CheckCircle, "${sheet.label}: ${sheet.status.label.lowercase()}. You can unplug it now.", emphasis = true)
                 } else {
                     Note(Icons.Default.Info, "This updates by itself when you come back after tapping Unmount.")
+                }
+                if (sheet.offerDirectSetup && !sheet.status.safeToUnplug) {
+                    TextButton(onClick = onSetupDirect) { Text("Set up eject without Shizuku") }
                 }
                 if (sheet.offerShizuku && !sheet.status.safeToUnplug) {
                     TextButton(onClick = onOpenShizuku) { Text("Open Shizuku") }

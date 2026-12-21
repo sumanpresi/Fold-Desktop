@@ -1491,7 +1491,18 @@ fun DesktopShellScreen(
                 onConfirm = { viewModel.confirmPrepareToRemove() },
                 onDismiss = { viewModel.dismissPrepareToRemove() },
                 onManual = { viewModel.openManualRemoval() },
-                onOpenShizuku = { viewModel.openShizuku() }
+                onOpenShizuku = { viewModel.openShizuku() },
+                onSetupDirect = { viewModel.openDirectEjectSetup() }
+            )
+        }
+        val directSetup by viewModel.directEjectSetup.collectAsState()
+        directSetup?.let { setup ->
+            DirectEjectSetupDialog(
+                setup = setup,
+                onOpenSettings = { viewModel.openWirelessDebuggingSettings() },
+                onPair = { code, port -> viewModel.pairDirectEject(code, port) },
+                onForget = { viewModel.forgetDirectEject() },
+                onDismiss = { viewModel.closeDirectEjectSetup() }
             )
         }
 
