@@ -121,6 +121,12 @@ android {
     }
 }
 
+// conscrypt-android has only Android native code: on the JVM it shadows Robolectric's own Conscrypt and every
+// Robolectric test fails with "no conscrypt_jni". Unit tests don't need it (Eject without Shizuku runs only on a phone).
+configurations.matching { it.name.startsWith("test") && it.name.endsWith("RuntimeClasspath") }.configureEach {
+    exclude(group = "org.conscrypt", module = "conscrypt-android")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(composeBom)
