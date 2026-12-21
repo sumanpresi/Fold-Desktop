@@ -21,6 +21,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.folddesk.os.androidintegration.DriveRemoval
 import com.folddesk.os.files.BinRow
 import com.folddesk.os.files.MediaRow
@@ -29,6 +30,7 @@ import com.folddesk.os.files.RecycleBinContent
 import com.folddesk.os.files.RecycleBinUiState
 import com.folddesk.os.files.RestoreAvailability
 import com.folddesk.os.shell.FoldDeskViewModel
+import com.folddesk.os.shell.DirectEjectSetupCard
 import com.folddesk.os.shell.PrepareToRemoveCard
 import com.folddesk.os.ui.theme.FoldDeskTheme
 import org.junit.Assert.assertEquals
@@ -71,12 +73,13 @@ class StorageScreensTest {
         onConfirm: () -> Unit = {},
         onDismiss: () -> Unit = {},
         onManual: () -> Unit = {},
-        onOpenShizuku: () -> Unit = {}
+        onOpenShizuku: () -> Unit = {},
+        onSetupDirect: () -> Unit = {}
     ) {
         compose.setContent {
             FoldDeskTheme {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-                    PrepareToRemoveCard(sheet, onConfirm, onDismiss, onManual = onManual, onOpenShizuku = onOpenShizuku)
+                    PrepareToRemoveCard(sheet, onConfirm, onDismiss, onManual = onManual, onOpenShizuku = onOpenShizuku, onSetupDirect = onSetupDirect)
                 }
             }
         }
@@ -95,6 +98,38 @@ class StorageScreensTest {
         compose.onNodeWithText("Open Android storage settings").assertIsEnabled().performClick()
         compose.onNodeWithText("Cancel").performClick()
         assertEquals(1, confirmed); assertEquals(1, cancelled); assertEquals(1, manual)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp-port-xxhdpi")
+    fun directEjectSetup_pairsWithTheTypedCode() {
+        var paired: Pair<String, String>? = null; var opened = 0
+        compose.setContent {
+            FoldDeskTheme {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+                    DirectEjectSetupCard(
+                        FoldDeskViewModel.DirectEjectSetup(paired = false, canSwitch = false),
+                        onOpenSettings = { opened++ }, onPair = { c, p -> paired = c to p }, onForget = {}, onDismiss = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Pair").assertIsNotEnabled()
+        compose.onNodeWithText("6-digit pairing code").performTextInput("12a3456")
+        save("26_direct_eject_setup")
+        compose.onNodeWithText("Open Wireless debugging").performClick()
+        compose.onNodeWithText("Pair").assertIsEnabled().performClick()
+        assertEquals(1, opened)
+        assertEquals("123456" to "", paired)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp-port-xxhdpi")
+    fun prepareToRemove_offersDirectSetup() {
+        var setups = 0
+        showCard(confirmSheet.copy(offerDirectSetup = true), onSetupDirect = { setups++ })
+        compose.onNodeWithText("Set up eject without Shizuku").performClick()
+        assertEquals(1, setups)
     }
 
     @Test

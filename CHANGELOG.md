@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.23.0 — Eject without Shizuku
+- **FoldDesk can now eject USB drives and SD cards by itself, without the Shizuku app.** Set it up once from the eject sheet (**Set up eject without Shizuku**): turn on Wireless debugging, tap "Pair device with pairing code" and type the 6-digit code into FoldDesk. This is the same method Shizuku uses to start, built into FoldDesk.
+- After that, **Eject** works even after the phone restarts: when Shizuku isn't running, FoldDesk switches Wireless debugging on just for the eject, unmounts the drive, and switches it off again.
+- Needs **Wi-Fi** at the moment you eject (Android runs Wireless debugging only on Wi-Fi). Without Wi-Fi, or before the set-up, Eject still opens Android's storage page as before (the manual way), and Shizuku still works if you use it.
+- The pairing can be removed any time (Forget pairing in the set-up window, or Wireless debugging › Paired devices). FoldDesk's pairing key stays on this phone and isn't included in backups.
+
 ## 1.22.1 — safer updates, errors in bug reports
 - **Old public signing key removed.** `app/folddesk-shared-debug.jks` had a public password, so anyone could sign a fake FoldDesk update that installs over 1.20.0 or older and reads its data. It is gone from the project; debug builds use the machine's own debug key (or your own git-ignored `app/local-debug.jks`). The release check still refuses any APK signed with the old key, using its certificate fingerprint. If you are still on 1.20.0 or older, move to a current release (Settings › Backup & restore, uninstall, install, restore).
 - **Updates are checked strictly.** The updater now refuses a release that has no SHA-256 file, a download that isn't signed, or an install whose signature it can't read. Before, those cases skipped the check. Android's installer still makes the final signature check, as before.

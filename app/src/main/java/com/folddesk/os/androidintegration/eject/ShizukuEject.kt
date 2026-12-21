@@ -31,6 +31,9 @@ object ShizukuEject {
     const val OLD = "old"
     const val DENIED = "denied"
 
+    /** Answers meaning Shizuku can't eject now, so FoldDesk's own helper ([AdbEject]) may try instead. */
+    val UNAVAILABLE = setOf(NOT_INSTALLED, NOT_RUNNING, OLD, DENIED)
+
     /**
      * Blocks (call it off the main thread). Answers "ok", "not-installed", "not-running", "old",
      * "denied", "notfound" or "failed:<why>".
@@ -126,8 +129,10 @@ object ShizukuEject {
 
     /** A short line for the sheet when FoldDesk could not eject by itself (null: nothing to add). */
     fun tipFor(reason: String): String? = when {
-        reason == NOT_INSTALLED -> "Tip: with the free Shizuku app, FoldDesk ejects drives itself, without opening Settings."
-        reason == NOT_RUNNING -> "Tip: start Shizuku (it stops when the phone restarts) and FoldDesk will eject drives itself."
+        reason == NOT_INSTALLED || reason == NOT_RUNNING || reason == AdbEject.NOT_PAIRED ->
+            "Tip: set up \"Eject without Shizuku\" once (a pairing code from Wireless debugging) and FoldDesk will eject drives itself, also after a restart."
+        reason == AdbEject.NO_WIFI -> "FoldDesk ejects by itself only on Wi-Fi (Android's Wireless debugging needs it), so Android's page opened instead."
+        reason == AdbEject.WIRELESS_DEBUGGING_OFF -> "Wireless debugging is off and FoldDesk may not switch it on. Turn it on, or pair again, so FoldDesk can eject by itself."
         reason == DENIED -> "Shizuku permission was not given to FoldDesk, so Android's page opened instead."
         reason == OLD -> "Tip: update Shizuku so FoldDesk can eject drives itself."
         reason == "notfound" -> "Shizuku could not find this drive, so Android's page opened instead."

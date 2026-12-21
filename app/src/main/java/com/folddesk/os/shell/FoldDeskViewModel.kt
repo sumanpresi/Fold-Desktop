@@ -1456,7 +1456,9 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         /** Open windows (other than File Explorer) using files on this drive: "report.txt (Text editor)". */
         val windowsInUse: List<String> = emptyList(),
         /** FoldDesk could not eject by itself because Shizuku is missing, stopped or old: offer to open it. */
-        val offerShizuku: Boolean = false
+        val offerShizuku: Boolean = false,
+        /** FoldDesk's own eject helper (no Shizuku needed) isn't set up yet: offer its one-time pairing. */
+        val offerDirectSetup: Boolean = false
     ) {
         /** CONFIRM: asking first. EJECTING: FoldDesk is unmounting it through Shizuku. WAITING_FOR_ANDROID: done or handed to Android. */
         enum class Phase { CONFIRM, EJECTING, WAITING_FOR_ANDROID }
@@ -1480,7 +1482,8 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             label = drive.label,
             aliases = drive.aliases,
             status = com.folddesk.os.androidintegration.DriveRemoval.statusFor(externalDrives.stateOf(drive.id, drive.aliases) ?: "mounted"),
-            windowsInUse = windowsOnDrive(ids).filter { it.appType != InternalAppType.FILE_MANAGER }.map { "${it.title} (${it.appType.defaultTitle})" }
+            windowsInUse = windowsOnDrive(ids).filter { it.appType != InternalAppType.FILE_MANAGER }.map { "${it.title} (${it.appType.defaultTitle})" },
+            offerDirectSetup = !com.folddesk.os.androidintegration.eject.AdbEject.isPaired(getApplication<Application>())
         )
     }
 
@@ -1502,10 +1505,18 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         _removalSheet.value = sheet.copy(phase = RemovalSheet.Phase.EJECTING, message = "Ejecting ${drive.label}…", offerShizuku = false)
         viewModelScope.launch {
             val reason = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val app = getApplication<Application>()
                 com.folddesk.os.androidintegration.eject.ShizukuEject.flush()
-                runCatching {
-                    com.folddesk.os.androidintegration.eject.ShizukuEject.unmount(getApplication<Application>(), drive.id)
+                val viaShizuku = runCatching {
+                    com.folddesk.os.androidintegration.eject.ShizukuEject.unmount(app, drive.id)
                 }.getOrElse { "failed:" + it.javaClass.simpleName }
+                // Shizuku isn't running (or can't help): use FoldDesk's own helper over Wireless debugging.
+                if (viaShizuku in com.folddesk.os.androidintegration.eject.ShizukuEject.UNAVAILABLE &&
+                    com.folddesk.os.androidintegration.eject.AdbEject.isPaired(app)
+                ) {
+                    runCatching { com.folddesk.os.androidintegration.eject.AdbEject.unmount(app, drive.id) }
+                        .getOrElse { "failed:" + it.javaClass.simpleName }
+                } else viaShizuku
             }
             val current = _removalSheet.value
             if (reason == "ok") {
@@ -1524,7 +1535,9 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
             if (current?.driveId != drive.id) return@launch // the sheet was closed meanwhile
             openManualRemoval(
                 tip = com.folddesk.os.androidintegration.eject.ShizukuEject.tipFor(reason),
-                offerShizuku = com.folddesk.os.androidintegration.eject.ShizukuEject.offersShizuku(reason)
+                offerShizuku = com.folddesk.os.androidintegration.eject.ShizukuEject.offersShizuku(reason),
+                offerDirectSetup = !com.folddesk.os.androidintegration.eject.AdbEject.isPaired(getApplication<Application>()) ||
+                    reason == com.folddesk.os.androidintegration.eject.AdbEject.WIRELESS_DEBUGGING_OFF
             )
         }
     }
@@ -1533,7 +1546,11 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
      * Manual fallback (the route FoldDesk always had): stop using the drive, then open Android's storage page,
      * where the user taps Unmount. Also behind the sheet's "Open Android storage settings" button.
      */
-    fun openManualRemoval(tip: String? = null, offerShizuku: Boolean = _removalSheet.value?.offerShizuku ?: false) {
+    fun openManualRemoval(
+        tip: String? = null,
+        offerShizuku: Boolean = _removalSheet.value?.offerShizuku ?: false,
+        offerDirectSetup: Boolean = _removalSheet.value?.offerDirectSetup ?: false
+    ) {
         val sheet = _removalSheet.value ?: return
         val drive = releaseDrive(sheet) ?: return
         val outcome = externalDrives.openRemovalSettings(drive)
@@ -1541,9 +1558,97 @@ class FoldDeskViewModel(application: Application) : AndroidViewModel(application
         _removalSheet.value = sheet.copy(
             phase = RemovalSheet.Phase.WAITING_FOR_ANDROID,
             message = if (tip != null) "$msg\n$tip" else msg,
-            offerShizuku = offerShizuku
+            offerShizuku = offerShizuku,
+            offerDirectSetup = offerDirectSetup
         )
         pushNotification("FoldDesk released ${drive.label}. $msg")
+    }
+
+    /** The one-time set-up of FoldDesk's own eject helper (pairing with Wireless debugging); null when closed. */
+    data class DirectEjectSetup(
+        val paired: Boolean,
+        val canSwitch: Boolean,
+        val busy: Boolean = false,
+        val status: String? = null,
+        val error: Boolean = false
+    )
+
+    private val _directEjectSetup = MutableStateFlow<DirectEjectSetup?>(null)
+    val directEjectSetup: StateFlow<DirectEjectSetup?> = _directEjectSetup.asStateFlow()
+
+    fun openDirectEjectSetup() {
+        val app = getApplication<Application>()
+        _directEjectSetup.value = DirectEjectSetup(
+            paired = com.folddesk.os.androidintegration.eject.AdbEject.isPaired(app),
+            canSwitch = com.folddesk.os.androidintegration.eject.AdbEject.canSwitchWirelessDebugging(app)
+        )
+    }
+
+    fun closeDirectEjectSetup() { _directEjectSetup.value = null }
+
+    /**
+     * Opens Developer options at Wireless debugging, as a pop-up when possible, so Android's pairing code stays
+     * visible next to FoldDesk's set-up window.
+     */
+    fun openWirelessDebuggingSettings() {
+        val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            .putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
+        if (integrationManager.startInPopup(intent)) return
+        runCatching { getApplication<Application>().startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure {
+                _directEjectSetup.value = _directEjectSetup.value?.copy(
+                    status = "Developer options are off. Turn them on first: Settings › About phone › Software information › tap Build number 7 times.",
+                    error = true
+                )
+            }
+    }
+
+    /** Pairs with the 6-digit code from Android's "Pair device with pairing code" dialog; [portText] may be blank (found automatically). */
+    fun pairDirectEject(code: String, portText: String) {
+        val current = _directEjectSetup.value ?: return
+        val digits = code.filter { it.isDigit() }
+        if (digits.length != 6) {
+            _directEjectSetup.value = current.copy(status = "Type the 6-digit pairing code that Android shows.", error = true)
+            return
+        }
+        val app = getApplication<Application>()
+        if (!com.folddesk.os.androidintegration.eject.AdbEject.isOnWifi(app)) {
+            _directEjectSetup.value = current.copy(status = "Connect to Wi-Fi first: Android's Wireless debugging works only on Wi-Fi.", error = true)
+            return
+        }
+        _directEjectSetup.value = current.copy(busy = true, status = "Pairing…", error = false)
+        viewModelScope.launch {
+            val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val port = portText.trim().toIntOrNull()
+                    ?: com.folddesk.os.androidintegration.eject.AdbEject.discoverPairingPort(app)
+                if (port == null) null
+                else com.folddesk.os.androidintegration.eject.AdbEject.pair(app, digits, port)
+            }
+            _directEjectSetup.value = when {
+                result == null -> current.copy(
+                    busy = false, error = true,
+                    status = "FoldDesk couldn't find Android's pairing dialog. Keep \"Pair device with pairing code\" open, then tap Pair again (or type the port shown after the IP address)."
+                )
+                !result.ok -> current.copy(busy = false, error = true, status = result.error)
+                else -> DirectEjectSetup(
+                    paired = true, canSwitch = result.canSwitch,
+                    status = if (result.canSwitch)
+                        "Paired. Eject now works without Shizuku, also after a restart. You can turn Wireless debugging off: FoldDesk switches it on just to eject (on Wi-Fi)."
+                    else
+                        "Paired, but Android didn't let FoldDesk switch Wireless debugging on by itself. Keep Wireless debugging on when you eject."
+                )
+            }
+            if (result?.ok == true) {
+                _removalSheet.value = _removalSheet.value?.copy(offerDirectSetup = false)
+                pushNotification("Eject without Shizuku is set up.")
+            }
+        }
+    }
+
+    fun forgetDirectEject() {
+        val app = getApplication<Application>()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.folddesk.os.androidintegration.eject.AdbEject.forget(app) }
+        _directEjectSetup.value = DirectEjectSetup(paired = false, canSwitch = false, status = "FoldDesk forgot the pairing. You can also remove \"FoldDesk\" under Wireless debugging › Paired devices.")
     }
 
     /** Opens Shizuku (to start it), or its download page when it isn't installed. */
